@@ -51,6 +51,112 @@ function generate_receptive_fields(image_shape::Tuple{Int, Int};
     return RFGeometry(fields)
 end
 
+"""
+    generate_tiered_receptive_fields(image_shape; kwargs...) -> RFGeometry
+
+Fixation-centred mosaic in two tiers. Inside radius `r_fov` the field radius is
+constant at `b_fov`. Outside it grows as a power law of the excess eccentricity,
+
+    b(d) = b_fov * (1 + (d - r_fov) / E_2)^alpha      for d > r_fov
+
+clamped above at `b_max`, so that `b` and the spacing `packing(d) * b` are
+continuous at `d = r_fov`.
+
+Ring spacing may grow with eccentricity,
+
+    packing(d) = min(packing + packing_growth * d, packing_max)
+
+so that fields in the periphery are farther apart as well as larger. Set
+`packing_growth = 0.0` to disable it.
+
+# Arguments
+
+- `image_shape::Tuple{Int, Int}`: `(width, height)`; only the diagonal is used.
+
+# Keyword arguments
+
+- `rf_floor_ratio::Float64 = 0.0078`: `b_fov` as a fraction of the diagonal.
+- `fovea_ratio::Float64 = 0.0354`: island radius `r_fov`, fraction of diagonal.
+- `ecc_scale_ratio::Float64 = 0.0707`: `E_2`, fraction of the diagonal.
+- `alpha::Float64 = 3.0`: growth exponent outside the island.
+- `b_max_ratio::Float64 = 0.0354`: cap on the field radius, fraction of diagonal.
+- `packing::Float64 = 1.5`: ring spacing in units of `b` at the fovea.
+- `packing_growth::Float64 = 0.0`: increase of `p` per unit eccentricity.
+- `packing_max::Float64 = 2.5`: cap on `p`. Above 2.0 the periphery is not tiled.
+- `max_radius_ratio::Float64 = 1.0`: outer limit, fraction of the diagonal.
+
+# Returns
+
+`RFGeometry(fields)`, fields of `(x, y, r)` relative to the fixation at the
+origin. Fields are not clipped to the canvas.
+"""
+function generate_tiered_receptive_fields(image_shape::Tuple{Int, Int};
+                                          rf_floor_ratio::Float64 = 0.0078,
+                                          fovea_ratio::Float64 = 0.0354,
+                                          ecc_scale_ratio::Float64 = 0.0707,
+                                          alpha::Float64 = 3.0,
+                                          b_max_ratio::Float64 = 0.0354,
+                                          packing::Float64 = 1.5,
+                                          packing_growth::Float64 = 0.0,
+                                          packing_max::Float64 = 2.5,
+                                          max_radius_ratio::Float64 = 1.0)::RFGeometry
+    w, h = image_shape
+    diag = sqrt(Float64(w^2 + h^2))
+    r_max = Float64(diag * max_radius_ratio)
+    r_fov = Float64(diag * fovea_ratio)
+    b_fov = Float64(diag * rf_floor_ratio)
+    b_max = Float64(diag * b_max_ratio)
+    ecc_scale = Float64(diag * ecc_scale_ratio)
+
+    if b_max < b_fov
+        throw(ArgumentError("b_max_ratio must be at least rf_floor_ratio"))
+    end
+
+    if packing_max < packing
+        throw(ArgumentError("packing_max must be at least packing"))
+    end
+
+    function field_radius(d::Float64)::Float64
+        if d <= r_fov
+            return b_fov
+        end
+        excess = (d - r_fov) / ecc_scale
+        grown = b_fov * (1.0 + excess)^alpha
+        return min(grown, b_max)
+    end
+
+    function ring_packing(d::Float64)::Float64
+        return min(packing + packing_growth * d, packing_max)
+    end
+
+    fields = ReceptiveField[]
+    sizehint!(fields, 4096)
+    push!(fields, ReceptiveField(0.0f0, 0.0f0, Float32(b_fov)))
+
+    d = 0.0
+    while true
+        b = field_radius(d)
+        p = ring_packing(d)
+        d_next = d + p * b
+        if d_next >= r_max
+            break
+        end
+        d = d_next
+        b = field_radius(d)
+        p = ring_packing(d)
+        count = max(1, ceil(Int, 2.0 * π * d / (p * b)))
+        for j in 0:(count - 1)
+            theta = Float32(j * (2.0 * π / count))
+            x = Float32(d * cos(theta))
+            y = Float32(d * sin(theta))
+            push!(fields, ReceptiveField(x, y, Float32(b)))
+        end
+    end
+
+    return RFGeometry(fields)
+end
+
+
 
 """
     circle_circle_intersection(x1, y1, r1, x2, y2, r2) -> Float32
@@ -80,7 +186,8 @@ Exact analytical intersection area between two circles.
     beta  = acos(clamp((d_sq + r2_sq - r1_sq) / (2.0f0 * d * r2 + eps_val), -1.0f0, 1.0f0))
     term  = (-d + r1 + r2) * (d + r1 - r2) * (d - r1 + r2) * (d + r1 + r2)
 
-    return r1_sq * alpha + r2_sq * beta - 0.5f0 * sqrt(max(0.0f0, term))
+    i = r1_sq * alpha + r2_sq * beta - 0.5f0 * sqrt(max(0.0f0, term))
+    max(i, 0f0)
 end
 
 """
@@ -176,7 +283,7 @@ function rf_logpdf(obs::AbstractMatrix{Float32}, means::Matrix{Float32}, vars::M
 end
 
 const BETA_LOG = 1f-3
-const SIGMA_Y  = 0.4f0
+SIGMA_Y  = 0.2f0
 @inline logread(x) = log(x + BETA_LOG)
 
 function rf_logpdf(obs::AbstractMatrix{Float32}, means::Matrix{Float32})::Float64

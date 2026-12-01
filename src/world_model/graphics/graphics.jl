@@ -19,7 +19,8 @@ function RFGraphics(image_shape::Tuple{Int, Int},
                     initial_fixation::SVector{2, Float32},
                     initial_scene::WorldState;
                     kwargs...)
-    geom = generate_receptive_fields(image_shape; kwargs...)
+    # geom = generate_receptive_fields(image_shape; kwargs...)
+    geom = generate_tiered_receptive_fields(image_shape; kwargs...)
     n_rf = length(geom.fields)
     means_buf = Matrix{Float32}(undef, n_rf, 3)
     vars_buf  = Matrix{Float32}(undef, n_rf, 3)
