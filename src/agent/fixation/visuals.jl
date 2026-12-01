@@ -26,17 +26,17 @@ This is the negated loss of `foveal_loss_and_grad!` with the same kernel, so
 """
 function relevance_density(targets::AbstractVector{S2V},
                            weights::AbstractVector{Float64},
-                           sigma::Float64,
+                           span::Float64,
                            x::Float64,
                            y::Float64)
-    inv_2sigma_sq = 1.0 / (2.0 * sigma * sigma)
-    density = 0.0
+    loss = 0.0
     @inbounds for i in eachindex(targets)
-        dx = targets[i][1] - x
-        dy = targets[i][2] - y
-        density += weights[i] * exp(-(dx * dx + dy * dy) * inv_2sigma_sq)
+        w = weights[i]
+        dx = Float64(targets[i][1]) - x
+        dy = Float64(targets[i][2]) - y
+        loss += w * sqrt(dx * dx + dy * dy)
     end
-    return density
+    return exp(-loss/50)
 end
 
 """
@@ -51,16 +51,23 @@ function relevance_grid(targets::AbstractVector{S2V},
                         bounds::Tuple{Float64, Float64, Float64, Float64},
                         n::Int = 48)
     x0, y0, x1, y1 = bounds
+    span = 0.5*sqrt((x1 - x0)^2 + (y1 - y0)^2)
     table = zeros(Float64, n, n)
     cw = (x1 - x0) / n
     ch = (y1 - y0) / n
+    max_d = 0.0
+    min_d = Inf
     @inbounds for j in 1:n
         yc = y0 + (j - 0.5) * ch
         for i in 1:n
             xc = x0 + (i - 0.5) * cw
-            table[i, j] = relevance_density(targets, weights, sigma, xc, yc)
+            d = table[i, j] = relevance_density(targets, weights, span, xc, yc)
+            max_d = max(max_d, d)
+            min_d = min(min_d, d)
         end
     end
+    table .+= -min_d
+    table .*= 1.0 / (max_d-min_d)
     return table
 end
 
@@ -194,8 +201,6 @@ function paint_fixation_overlay!(drawing,
              Luxor.Point(-half_w + 8.0, -half_h + 27.0), halign = :left, valign = :top)
         text(@sprintf("gain %.4f  eta %.4f", state.gain, prot.eta_saccade),
              Luxor.Point(-half_w + 8.0, -half_h + 40.0), halign = :left, valign = :top)
-        text(@sprintf("sigma %.0f", sigma),
-             Luxor.Point(-half_w + 8.0, -half_h + 53.0), halign = :left, valign = :top)
     end
     return nothing
 end

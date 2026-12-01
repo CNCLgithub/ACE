@@ -234,7 +234,7 @@ trajectory). The graphics model is unchanged from `fixation.jl`.
 # ╔═╡ a3f563da-6435-4148-b76f-add056cd4074
 begin
     motion = BrownianVel(; dimensions = S2V(Float64(config.arena), Float64(config.arena)),
-                         jitter = 2.5)
+                         jitter = 4.0)
     
     graphics = RFGraphics((config.arena, config.arena), S2V32(0, 0), gt_states[1];)
     
@@ -259,7 +259,7 @@ Identical to `fixation.jl`, with `ntarget` taken from the configuration
 """
 
 # ╔═╡ 6e57324b-e0fc-425f-9edf-9641c7c20abd
-begin
+function init_model()
     vis = PFPerception(
         PFProtocol(; particles = config.particles),
         (0, gt_states[1], wm),
@@ -274,7 +274,7 @@ begin
         base_steps = 9,
         buffer_size = 1000,
         nns = 20,
-        itemp = 3.0,
+        itemp = 1.0,
         load = 20,
         load_m = 10.0,
         load_x0 = -50.0,
@@ -283,15 +283,18 @@ begin
     ))
     
     fixation = MentalModule(GDFixation(;
-        eta_saccade = 0.001,
-        lr = 5.0,
+        eta_saccade = 1E-6,
+        lr = 1.0,
         momentum = 0.9,
         num_steps = 100,
-        sigma_fovea = 50.0,
+        sigma_fovea = 125.0,
         gamma = 0.9,
         lambda_l2 = 0.0001,
         lambda_smooth = 0.0005,
     ))
+
+
+    (perception, decision_making, attention, fixation)
 end
 
 # ╔═╡ c9f2a0b1-0f5f-4b7f-9d0e-6a1c9e0b7d31
@@ -310,7 +313,8 @@ well as a frame.
 """
 
 # ╔═╡ d81c4a55-7c83-4e2b-9a55-2f5f4c2b6e10
-function run_trial(gt_states, wm, perception, decision_making, attention, fixation)
+function run_trial(gt_states, wm)
+    (perception, decision_making, attention, fixation) = init_model()
     time = length(gt_states)
     avg_runtime = zeros(4)
     snapshots = Vector{Drawing}(undef, time)
@@ -375,7 +379,7 @@ end
 
 # ╔═╡ e0b3d1c9-5f2a-4a4b-8c1d-3e7a9b6c5f42
 begin
-    result = run_trial(gt_states, wm, perception, decision_making, attention, fixation);
+    result = run_trial(gt_states, wm);
     snapshots = result.snapshots;
     fix_log = result.fix_log;
 end;
@@ -391,13 +395,13 @@ snapshots[time_step]
 # ╔═╡ b3e8f1a2-6c7d-4e5f-8a9b-1c2d3e4f5a6b
 """
     save_snapshots_as_mp4(snapshots, output_file="track_playback.mp4";
-                          fps=24, temp_dir=mktempdir())
+                          fps=6, temp_dir=mktempdir())
 
 Exports each frame via Julia's `Base.show` MIME interface and compiles to MP4
 with ffmpeg.
 """
 function save_snapshots_as_mp4(snapshots, output_file = "track_playback.mp4";
-                               fps = 24, temp_dir = mktempdir())
+                               fps = 6, temp_dir = mktempdir())
     @info "Exporting $(length(snapshots)) frames to $temp_dir..."
 
     sample = first(snapshots)
@@ -452,18 +456,18 @@ end
 # ╟─cf3a05ac-1306-46ef-a4d8-c570b2a8b83b
 # ╟─3c7d9a10-8b2e-4c5d-9f1a-6d0b8e2c4a73
 # ╟─9e4a2b71-5c6f-4d38-a0b9-7f1c3e5d8b26
-# ╟─5d0f462b-2555-434e-959a-b93b76d08ad4
+# ╠═5d0f462b-2555-434e-959a-b93b76d08ad4
 # ╟─a39ed78b-8d8d-45d7-ac01-c8fb7a468926
 # ╠═a3f563da-6435-4148-b76f-add056cd4074
 # ╟─4e023fc2-bd04-47db-aafc-af79187bfdd5
 # ╟─011c008c-6ef3-4efe-8227-f1578b35f1c8
 # ╠═6e57324b-e0fc-425f-9edf-9641c7c20abd
 # ╟─c9f2a0b1-0f5f-4b7f-9d0e-6a1c9e0b7d31
-# ╠═d81c4a55-7c83-4e2b-9a55-2f5f4c2b6e10
+# ╟─d81c4a55-7c83-4e2b-9a55-2f5f4c2b6e10
 # ╠═e0b3d1c9-5f2a-4a4b-8c1d-3e7a9b6c5f42
 # ╟─f2c9b7a3-1d4e-4f5a-8b6c-9d0e1f2a3b4c
-# ╠═a7f3c2d1-4b5e-4f6a-9c8d-2e1f0a3b5c7d
-# ╟─b3e8f1a2-6c7d-4e5f-8a9b-1c2d3e4f5a6b
+# ╟─a7f3c2d1-4b5e-4f6a-9c8d-2e1f0a3b5c7d
+# ╠═b3e8f1a2-6c7d-4e5f-8a9b-1c2d3e4f5a6b
 # ╠═4c8e2a17-6d3b-4f90-a2c5-8b7e1f0d9c36
-# ╠═b4d8e6a2-7c31-4f9e-8a2d-1c5e0f3b9a62
-# ╠═a2f6c9d4-3e8b-4a17-b5c0-6d9f2e7b1c84
+# ╟─b4d8e6a2-7c31-4f9e-8a2d-1c5e0f3b9a62
+# ╟─a2f6c9d4-3e8b-4a17-b5c0-6d9f2e7b1c84

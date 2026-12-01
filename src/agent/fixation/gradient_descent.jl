@@ -57,53 +57,72 @@ function get_fixation(f::MentalModule{<:GDFixation})
 end
 
 
+
 """
-    foveal_loss_and_grad(fixation, targets, weights, sigma_fovea)
+    l1_loss!(fixation, targets, weights) -> Float64
 
-Computes loss and analytical gradient for weighted Gaussian coverage:
-L(f) = -Σ w_i * exp(-||x_i - f||^2 / (2σ^2))
-∇L(f) = -Σ w_i * exp(-||x_i - f||^2 / (2σ^2)) * ((x_i - f) / σ^2)
+Weighted absolute-distance loss
+
+    L(f) = sum_i w_i * ||x_i - f||
+
+in pixels. Lower is better: placing the fixation on an object contributes the
+distances from every other object. No length scale and no exponential appear,
+so an object 240 px away counts for its weight exactly as much as one 40 px
+away.
 """
-@inline function foveal_loss_and_grad!(grad::MVector{2, Float32},
-                                       fixation::SVector{2, Float32},
-                                       targets::AbstractVector{S2V},
-                                       weights::AbstractVector{Float64},
-                                       sigma_fovea::Float32)
-    n = length(targets)
-    inv_2sigma_sq = 1.0f0 / (2.0f0 * sigma_fovea * sigma_fovea)
-    inv_sigma_sq  = 1.0f0 / (sigma_fovea * sigma_fovea)
-
-    loss = 0.0f0
-    fill!(grad, 0.0f0)
-
-    @inbounds for i in 1:n
-        dx = Float32(targets[i][1]) - fixation[1]
-        dy = Float32(targets[i][2]) - fixation[2]
-        d_sq = dx * dx + dy * dy + 1E-3
-        w = Float32(weights[i])
-
-        cov = exp(-d_sq * inv_2sigma_sq)
-        loss -= w * cov
-
-        if isinf(loss)
-            @show d_sq
-            @show w
-            @show cov
-            error("Inf loss encountered")
+function l1_loss(fixation::SVector{2, Float32},
+                 targets::AbstractVector{S2V},
+                 weights::AbstractVector{Float64})
+    loss = 0.0
+    @inbounds for i in 1:length(targets)
+        w = weights[i]
+        if w <= 0
+            continue
         end
-
-        # ∇L = -w * cov * (target - fix) / σ²
-        g_factor = -w * cov * inv_sigma_sq
-        inc = SVector{2, Float32}(g_factor * dx, g_factor * dy)
-        # if iszero(inc)
-        #     @show -w
-        #     @show cov
-        #     @show inv_sigma_sq
-        # end
-        grad .+= inc
+        dx = Float64(targets[i][1]) - Float64(fixation[1])
+        dy = Float64(targets[i][2]) - Float64(fixation[2])
+        loss += w * sqrt(dx * dx + dy * dy)
     end
-    # @show grad
-    # error()
+    return loss
+end
+
+
+"""
+    l1_loss_grad!(grad, fixation, targets, weights) -> Float64
+
+Weighted absolute-distance loss and its gradient with respect to the fixation:
+
+    dL/df = sum_i w_i * (f - x_i) / ||x_i - f||
+
+The summand is undefined at `x_i == f`; that case is skipped, which selects one
+element of the subdifferential, so `grad` is a valid descent direction but not
+the unique gradient there. Intended for logging and for the saccade diagnostic;
+the minimiser comes from `weiszfeld_fixation`.
+"""
+function foveal_loss_and_grad!(grad::MVector{2, Float32},
+                               fixation::SVector{2, Float32},
+                               targets::AbstractVector{S2V},
+                               weights::AbstractVector{Float64})
+    gx = 0.0
+    gy = 0.0
+    loss = 0.0
+    @inbounds for i in 1:length(targets)
+        w = weights[i]
+        if w <= 0
+            continue
+        end
+        dx = Float64(fixation[1]) - Float64(targets[i][1])
+        dy = Float64(fixation[2]) - Float64(targets[i][2])
+        d = sqrt(dx * dx + dy * dy)
+        loss += w * d
+        if d < 1.0e-12
+            continue
+        end
+        gx += w * dx / d
+        gy += w * dy / d
+    end
+    grad[1] = Float32(gx)
+    grad[2] = Float32(gy)
     return loss
 end
 
@@ -135,13 +154,13 @@ function opt_fix!(fstate::GDFixationState,
     max_b = SVector{2, Float32}(fprot.bounds[2][1], fprot.bounds[2][2])
 
     # Initial loss at f_t
-    init_cov_loss = foveal_loss_and_grad!(cov_grad, f_prev, amap, weights, sigma_f)
+    init_cov_loss = foveal_loss_and_grad!(cov_grad, f_prev, amap, weights)
     init_loss = init_cov_loss
     final_loss = init_loss
 
     # 100-step Momentum GD Loop (Stack-only, 0 allocations)
     for _ in 1:fprot.num_steps
-        final_loss = foveal_loss_and_grad!(cov_grad, f_curr, amap, weights, sigma_f)
+        final_loss = foveal_loss_and_grad!(cov_grad, f_curr, amap, weights)
         
         # Movement cost gradients:
         # L_l2 = 0.5 * l2 * ||f - f_prev||^2         => ∇ = l2 * (f - f_prev)
@@ -158,7 +177,7 @@ function opt_fix!(fstate::GDFixationState,
 
     # Loss at the state that would actually be committed. `final_loss` from the
     # loop lags one update behind `f_curr`.
-    final_loss = foveal_loss_and_grad!(cov_grad, f_curr, amap, weights, sigma_f)
+    final_loss = foveal_loss_and_grad!(cov_grad, f_curr, amap, weights)
 
     # Evaluate saccade gain threshold
     gain = init_loss - final_loss
