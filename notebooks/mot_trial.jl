@@ -237,10 +237,10 @@ begin
                          jitter = 5.0)
     
     graphics = RFGraphics((config.arena, config.arena), S2V32(0, 0), gt_states[1];
-                                 rf_floor_ratio   = 0.001414,  # 0.020 deg = 0.8 px
-                                 ecc_scale_ratio  = 0.0707,    # E_2 = 1 deg = 40 px
-                                 packing          = 1.5,
-                                 max_radius_ratio = 0.75
+                                 # rf_floor_ratio   = 0.001414,  # 0.020 deg = 0.8 px
+                                 # ecc_scale_ratio  = 0.0707,    # E_2 = 1 deg = 40 px
+                                 # packing          = 1.5,
+                                 # max_radius_ratio = 0.75
                          )
     @show length(graphics.geom.fields)
     wm = WorldModel(motion, graphics)
@@ -468,7 +468,7 @@ end
 # ╟─011c008c-6ef3-4efe-8227-f1578b35f1c8
 # ╠═6e57324b-e0fc-425f-9edf-9641c7c20abd
 # ╟─c9f2a0b1-0f5f-4b7f-9d0e-6a1c9e0b7d31
-# ╠═d81c4a55-7c83-4e2b-9a55-2f5f4c2b6e10
+# ╟─d81c4a55-7c83-4e2b-9a55-2f5f4c2b6e10
 # ╠═e0b3d1c9-5f2a-4a4b-8c1d-3e7a9b6c5f42
 # ╟─f2c9b7a3-1d4e-4f5a-8b6c-9d0e1f2a3b4c
 # ╟─a7f3c2d1-4b5e-4f6a-9c8d-2e1f0a3b5c7d

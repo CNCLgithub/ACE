@@ -91,6 +91,12 @@ function norm(d::S2V)
     sqrt(x^2 + y^2)
 end
 
+# REVIEW: way to unify with `S2V` dispatch?
+function norm(d::SVector{2, Float32})
+    x, y  = d
+    sqrt(x^2 + y^2)
+end
+
 # adapted from: https://github.com/yp-mit/spectre/blob/master/lossless-sc/my_logdiffexp.m
 function logabsdiffexp(a,b)
 # % Self written function to compute the log difference of the exponentials of a, b.
