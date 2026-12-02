@@ -283,7 +283,7 @@ function rf_logpdf(obs::AbstractMatrix{Float32}, means::Matrix{Float32}, vars::M
 end
 
 const BETA_LOG = 1f-3
-SIGMA_Y  = 0.2f0
+SIGMA_Y  = 0.1f0
 @inline logread(x) = log(x + BETA_LOG)
 
 function rf_logpdf(obs::AbstractMatrix{Float32}, means::Matrix{Float32})::Float64

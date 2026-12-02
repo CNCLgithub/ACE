@@ -74,7 +74,8 @@ function Gen.logpdf(::ReceptiveFields, x::AbstractMatrix{Float32}, graphics::RFG
     predict_rf_stats!(graphics.means_buf, graphics.vars_buf,
                       graphics.mu_rgb, graphics.var_rgb,
                       SVector(graphics.fixation), graphics.geom, graphics.state.objects)
-    return rf_logpdf(x, graphics.means_buf)
+    n = size(graphics.means_buf, 1)
+    return graphics.ll_scale * rf_logpdf(x, graphics.means_buf) / n
 end
 
 Gen.has_argument_grads(::ReceptiveFields) = (false,)

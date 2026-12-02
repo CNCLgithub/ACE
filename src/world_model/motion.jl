@@ -35,8 +35,8 @@ function resolve_motion(model::BrownianVel,
         obj = prev.objects[i]
         vx,vy = obj.vel + forces[i]
         vel = S2V(
-            clamp(vx, -10.0, 10.0),
-            clamp(vy, -10.0, 10.0),
+            clamp(vx, -13.0, 13.0),
+            clamp(vy, -13.0, 13.0),
         )
         new_pos, new_vel =
             resolve_oob(model.dimensions, obj.pos, vel, obj.radius)
