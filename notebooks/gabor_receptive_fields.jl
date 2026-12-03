@@ -607,14 +607,14 @@ md"""
 
 The observation model is
 
-$$x \\mid s \\;\\sim\\; \\mathcal{N}_{\\mathbb{C}}\\bigl(\\mu(s),\\ \\operatorname{diag}(\\sigma_j^2)\\bigr)$$
+$$x \mid s \;\sim\; \mathcal{N}_{\mathbb{C}}\bigl(\mu(s),\ \operatorname{diag}(\sigma_j^2)\bigr)$$
 
 with `μ(s)` from `jet` and `σ_j` a modelling choice. Components are
 independent, and within a component the real and imaginary parts are
 independent with equal variance. Written over the `2N` real coordinates
 `(Re x_1, Im x_1, …, Re x_N, Im x_N)`:
 
-$$\\log p(x \\mid \\mu, \\sigma) = -\\sum_j \\Bigl[\\log(2\\pi\\sigma_j^2) + \\frac{|x_j - \\mu_j|^2}{2\\sigma_j^2}\\Bigr]$$
+$$\log p(x \mid \mu, \sigma) = -\sum_j \Bigl[\log(2\pi\sigma_j^2) + \frac{|x_j - \mu_j|^2}{2\sigma_j^2}\Bigr]$$
 
 Two properties follow and both matter for design:
 
@@ -723,7 +723,7 @@ md"""
 For two states with means `μ₁`, `μ₂` and diagonal noise, the ideal-observer
 sensitivity is
 
-$$d'^2 = \\sum_j \\frac{|\\mu_{1,j} - \\mu_{2,j}|^2}{\\sigma_j^2}$$
+$$d'^2 = \sum_j \frac{|\mu_{1,j} - \mu_{2,j}|^2}{\sigma_j^2}$$
 
 This is the quantity to compare against a behavioural threshold; it is how the
 choice of `σ` becomes a testable claim rather than a free knob.
@@ -818,8 +818,8 @@ component.
 
 The two paths evaluate the same integral by different quadratures:
 
-$$\\mu_j \approx \\sum_p a_p\\,\\psi_j(y_p) \\quad\\text{(cloud)}\\qquad
-  x_j = \\sum_{\\text{pixels}} \\rho_{p}\\,\\psi_j(x_{p})\\,dx^2 \\quad\\text{(image)}$$
+$$\mu_j \approx \sum_p a_p\,\psi_j(y_p) \quad\text{(cloud)}\qquad
+  x_j = \sum_{\text{pixels}} \rho_{p}\,\psi_j(x_{p})\,dx^2 \quad\text{(image)}$$
 
 so the difference is the cloud's quadrature error, provided the pixel path is
 converged first. Two conditions make the comparison meaningful: atoms are
@@ -937,15 +937,20 @@ begin
     n_img = min(max(n_img, 64), 768)
     
     image_masks = Dict(
+        "disc, 1 pt"    => disc_mask(R0),
+        "disc, 5 pts"   => disc_mask(R0),
         "disc, 20 pts"  => disc_mask(R0),
         "ellipse e=0.7" => ellipse_mask(R0 / sqrt(1 - 0.7^2), R0 * sqrt(1 - 0.7^2)),
         "C, 140° arc"   => arc_mask(1.1, deg2rad(140.0)),
         "C, 60° arc"    => arc_mask(1.1, deg2rad(60.0)),
     )
     
+    # Jets compared against the encoder in the tables of 7.2 and section 8.
+    encoded_names = ["disc, 20 pts", "ellipse e=0.7", "C, 140° arc", "C, 60° arc"]
+    
     image_jets = Dict{String,Vector{ComplexF64}}()
-    for (n, mask) in image_masks
-        ρ, xs, ys, dx = rasterise(mask, image_extent, n_img)
+    for n in encoded_names
+        ρ, xs, ys, dx = rasterise(image_masks[n], image_extent, n_img)
         image_jets[n] = encode_image(atoms, ρ, xs, ys, dx)
         @printf("%-16s  raster area %.4f   cloud area %.4f\n",
                 n, sum(ρ) * dx^2, sum(examples[n][2]))
@@ -1101,6 +1106,75 @@ The comparison does not validate the *state* mapping — both paths use the same
 `atoms` and the same object — only the quadrature that stands in for the
 integral.
 """
+
+# ╔═╡ 77777777-0000-0000-0000-0000000000a1
+md"""
+### 7.5 Image, state and components side by side
+
+Three panels for one object: the raster the encoder filters, the point cloud the
+model sums over, and the four bars per component ($\\Re\\mu$, $\\Re x$,
+$\\Im\\mu$, $\\Im x$). Marker area in the middle panel is proportional to
+$\\sqrt{a_p}$, so the visual weight of a node matches its contribution.
+
+The first panel and the third are the same observation; the second is the state
+that produced the prediction. Disagreement between the two bar pairs is what the
+tables in 7.2 quantify.
+"""
+
+# ╔═╡ 77777777-0000-0000-0000-0000000000a2
+"""
+    object_figure(n)
+
+Three panels for example object `n`: the rasterised image, the point cloud,
+and the jet components of the state prediction against the image encoding.
+"""
+function object_figure(n::String)
+    ρ, xs, ys, dx = rasterise(image_masks[n], image_extent, n_img)
+    x = encode_image(atoms, ρ, xs, ys, dx)
+    μ = jets[n]
+    pts, w = examples[n]
+
+    fig = Figure(size = (1000, 330))
+
+    ax1 = Axis(fig[1, 1]; aspect = DataAspect(), titlesize = 10,
+               title = "image, $(n_img)² px")
+    # rasterise returns ρ[iy, ix]; heatmap! puts the first index on x, so transpose.
+    heatmap!(ax1, xs, ys, permutedims(ρ); colormap = :grays, colorrange = (0, 1))
+    hidedecorations!(ax1; label = false, ticks = false)
+
+    ax2 = Axis(fig[1, 2]; aspect = DataAspect(), titlesize = 10,
+               title = "state, $(length(pts)) nodes")
+    wmax = maximum(w)
+    scatter!(ax2, [pt[1] for pt in pts], [pt[2] for pt in pts];
+             markersize = 5 .+ 30 .* sqrt.(w ./ wmax),
+             color = :steelblue, strokecolor = :white, strokewidth = 1)
+    limits!(ax2, -image_extent, image_extent, -image_extent, image_extent)
+    hidedecorations!(ax2; label = false, ticks = false)
+
+    ax3 = Axis(fig[1, 3]; titlesize = 10, ylabel = "response",
+               title = "components, state vs image",
+               xticks = (1:n_components, component_labels), xticklabelsize = 7,
+               xticklabelrotation = 0.5)
+    barplot!(ax3, (1:n_components) .- 0.27, real.(μ); width = 0.16, color = :steelblue,
+             label = "Re, state")
+    barplot!(ax3, (1:n_components) .- 0.09, real.(x); width = 0.16, color = :lightskyblue,
+             label = "Re, image")
+    barplot!(ax3, (1:n_components) .+ 0.09, imag.(μ); width = 0.16, color = :darkorange,
+             label = "Im, state")
+    barplot!(ax3, (1:n_components) .+ 0.27, imag.(x); width = 0.16, color = :navajowhite,
+             label = "Im, image")
+    hlines!(ax3, 0.0; color = :black, linewidth = 0.6)
+    axislegend(ax3; position = :rt, framevisible = false, labelsize = 8)
+
+    colgap!(fig.layout, 12)
+    fig
+end
+
+# ╔═╡ 77777777-0000-0000-0000-0000000000a3
+object_figure("disc, 5 pts")
+
+# ╔═╡ 77777777-0000-0000-0000-0000000000a4
+object_figure("C, 140° arc")
 
 # ╔═╡ 88888888-0000-0000-0000-000000000001
 md"""
@@ -1371,6 +1445,57 @@ first says whether the bias is structured like a gain, the second whether that
 matters for the comparisons the model will be asked to make.
 """
 
+# ╔═╡ 88888888-0000-0000-0000-00000000000e
+md"""
+### 8.5 Component-profile similarity
+
+A jet is `16` real numbers, eight complex components. Two shapes the model
+cannot tell apart produce jets that agree component by component up to a
+scale; two shapes it separates produce profiles that diverge. The matrix below
+correlates the profiles of four shapes, treating the `16` real and imaginary
+parts as observations, so `1.0` means the two jets differ only by a
+multiplicative factor and `0` means they share no component pattern.
+
+Two discs of different radius are included because a pure size change is the
+one transformation this correlation cannot see: every atom's response scales
+with area, so the profile is unchanged and the entry is `1`. The two `C` shapes
+are the control.
+"""
+
+# ╔═╡ 88888888-0000-0000-0000-00000000000f
+begin
+    sim_shapes = [
+        "disc R=0.4" => disc_cloud(0.4, 4, 5),
+        "disc R=0.6" => disc_cloud(0.6, 4, 5),
+        "C 140°"     => arc_cloud(1.1, deg2rad(140.0), 8),
+        "C 60°"      => arc_cloud(1.1, deg2rad(60.0), 9),
+    ]
+    sim_labels = first.(sim_shapes)
+    sim_jets = [jet(atoms, c[1], c[2], identity_pose) for (_, c) in sim_shapes]
+    Mprofile = hcat(jet_flat.(sim_jets)...)   # 16 x 4
+    Csim = cor(Mprofile)                      # 4 x 4
+end
+
+# ╔═╡ 88888888-0000-0000-0000-000000000010
+let
+    n = length(sim_labels)
+    fig = Figure(size = (560, 470))
+    ax = Axis(fig[1, 1]; titlesize = 10, title = "component-profile correlation",
+              xticks = (1:n, sim_labels), yticks = (1:n, sim_labels),
+              xticklabelsize = 9, yticklabelsize = 9, xticklabelrotation = 0.4,
+              yreversed = true)
+    # heatmap! places M[i, j] at x[i], y[j]: the first index is the horizontal axis.
+    # Transpose so matrix rows run down the figure, and reverse y so row 1 is on top.
+    hm = heatmap!(ax, 1:n, 1:n, permutedims(Csim); colormap = :balance, colorrange = (-1, 1))
+    for i in 1:n, j in 1:n
+        text!(ax, j, i; text = @sprintf("%.2f", Csim[i, j]),
+              align = (:center, :center), fontsize = 10,
+              color = abs(Csim[i, j]) > 0.6 ? :white : :black)
+    end
+    Colorbar(fig[1, 2], hm; label = "correlation")
+    fig
+end
+
 # ╔═╡ Cell order:
 # ╟─2220c88e-128e-4c83-b4ec-51e848b26aeb
 # ╟─11111111-0000-0000-0000-000000000001
@@ -1449,17 +1574,24 @@ matters for the comparisons the model will be asked to make.
 # ╠═77777777-0000-0000-0000-00000000000d
 # ╠═77777777-0000-0000-0000-00000000000e
 # ╟─77777777-0000-0000-0000-00000000000f
-# ╟─88888888-0000-0000-0000-000000000001
+# ╟─77777777-0000-0000-0000-0000000000a1
+# ╠═77777777-0000-0000-0000-0000000000a2
+# ╠═77777777-0000-0000-0000-0000000000a3
+# ╠═77777777-0000-0000-0000-0000000000a4
+# ╠═88888888-0000-0000-0000-000000000001
 # ╠═88888888-0000-0000-0000-000000000002
 # ╠═88888888-0000-0000-0000-000000000003
 # ╠═88888888-0000-0000-0000-000000000004
 # ╠═88888888-0000-0000-0000-000000000005
-# ╟─88888888-0000-0000-0000-000000000006
-# ╟─88888888-0000-0000-0000-00000000000d
-# ╟─88888888-0000-0000-0000-000000000007
-# ╟─41d4ed51-2918-4685-977c-666b670abd61
-# ╟─88888888-0000-0000-0000-000000000008
-# ╟─88888888-0000-0000-0000-000000000009
-# ╟─88888888-0000-0000-0000-00000000000a
-# ╟─88888888-0000-0000-0000-00000000000b
-# ╟─88888888-0000-0000-0000-00000000000c
+# ╠═88888888-0000-0000-0000-000000000006
+# ╠═88888888-0000-0000-0000-00000000000d
+# ╠═88888888-0000-0000-0000-000000000007
+# ╠═41d4ed51-2918-4685-977c-666b670abd61
+# ╠═88888888-0000-0000-0000-000000000008
+# ╠═88888888-0000-0000-0000-000000000009
+# ╠═88888888-0000-0000-0000-00000000000a
+# ╠═88888888-0000-0000-0000-00000000000b
+# ╠═88888888-0000-0000-0000-00000000000c
+# ╠═88888888-0000-0000-0000-00000000000e
+# ╠═88888888-0000-0000-0000-00000000000f
+# ╠═88888888-0000-0000-0000-000000000010
