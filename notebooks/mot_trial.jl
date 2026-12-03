@@ -116,40 +116,6 @@ project (`using DelimitedFiles` is in the helper cell itself); plain
 `.csv` needs no extra package.
 """
 
-# ╔═╡ 9e4a2b71-5c6f-4d38-a0b9-7f1c3e5d8b26
-begin
-    function _ace_read_bytes(path::AbstractString)
-        if endswith(path, ".gz")
-            # Imported here, not in the setup cell, so that a missing CodecZlib
-            # only breaks the .gz path and the cell stays re-runnable.
-            return transcode(CodecZlib.GzipDecompressor, read(path))
-        end
-        return read(path)
-    end
-    
-    function _ace_header(path::AbstractString)
-        line = first(eachline(IOBuffer(_ace_read_bytes(path))))
-        return strip.(split(line, ','))
-    end
-    
-    function _read_ace_table(path::AbstractString)
-        return readdlm(IOBuffer(_ace_read_bytes(path)), ',', Float64; skipstart = 1)
-    end
-    
-    function _ace_radius_from_meta_first(files, meta_path)
-        if meta_path === nothing
-            candidate = joinpath(dirname(files[1]), "ace_tracks_meta.csv")
-            meta_path = isfile(candidate) ? candidate : nothing
-        end
-        if meta_path !== nothing && isfile(meta_path)
-            meta, header = readdlm(meta_path, ',', String; header = true)
-            idx = findfirst(==("object_radius_units"), vec(header))
-            idx === nothing || return parse(Float64, meta[1, idx])
-        end
-        return 200.0 * 0.35 / 12.5
-    end
-end
-
 # ╔═╡ 3c7d9a10-8b2e-4c5d-9f1a-6d0b8e2c4a73
 """
     load_ace_tracks(dir; radius = nothing, meta_path = nothing)
@@ -205,6 +171,40 @@ function load_ace_tracks(dir::AbstractString; radius = nothing, meta_path = noth
     return tracks
 end
 
+# ╔═╡ 9e4a2b71-5c6f-4d38-a0b9-7f1c3e5d8b26
+begin
+    function _ace_read_bytes(path::AbstractString)
+        if endswith(path, ".gz")
+            # Imported here, not in the setup cell, so that a missing CodecZlib
+            # only breaks the .gz path and the cell stays re-runnable.
+            return transcode(CodecZlib.GzipDecompressor, read(path))
+        end
+        return read(path)
+    end
+    
+    function _ace_header(path::AbstractString)
+        line = first(eachline(IOBuffer(_ace_read_bytes(path))))
+        return strip.(split(line, ','))
+    end
+    
+    function _read_ace_table(path::AbstractString)
+        return readdlm(IOBuffer(_ace_read_bytes(path)), ',', Float64; skipstart = 1)
+    end
+    
+    function _ace_radius_from_meta_first(files, meta_path)
+        if meta_path === nothing
+            candidate = joinpath(dirname(files[1]), "ace_tracks_meta.csv")
+            meta_path = isfile(candidate) ? candidate : nothing
+        end
+        if meta_path !== nothing && isfile(meta_path)
+            meta, header = readdlm(meta_path, ',', String; header = true)
+            idx = findfirst(==("object_radius_units"), vec(header))
+            idx === nothing || return parse(Float64, meta[1, idx])
+        end
+        return 200.0 * 0.35 / 12.5
+    end
+end
+
 # ╔═╡ 5d0f462b-2555-434e-959a-b93b76d08ad4
 begin
     tracks = load_ace_tracks(config.tracks_dir)
@@ -237,6 +237,8 @@ begin
                          jitter = 5.0)
     
     graphics = RFGraphics((config.arena, config.arena), S2V32(0, 0), gt_states[1];
+                          alpha=1.5,
+                          ecc_scale_ratio = .05,
                                  # rf_floor_ratio   = 0.001414,  # 0.020 deg = 0.8 px
                                  # ecc_scale_ratio  = 0.0707,    # E_2 = 1 deg = 40 px
                                  # packing          = 1.5,
@@ -472,7 +474,7 @@ end
 # ╠═e0b3d1c9-5f2a-4a4b-8c1d-3e7a9b6c5f42
 # ╟─f2c9b7a3-1d4e-4f5a-8b6c-9d0e1f2a3b4c
 # ╟─a7f3c2d1-4b5e-4f6a-9c8d-2e1f0a3b5c7d
-# ╠═b3e8f1a2-6c7d-4e5f-8a9b-1c2d3e4f5a6b
+# ╟─b3e8f1a2-6c7d-4e5f-8a9b-1c2d3e4f5a6b
 # ╠═4c8e2a17-6d3b-4f90-a2c5-8b7e1f0d9c36
 # ╟─b4d8e6a2-7c31-4f9e-8a2d-1c5e0f3b9a62
 # ╟─a2f6c9d4-3e8b-4a17-b5c0-6d9f2e7b1c84

@@ -95,7 +95,7 @@ function generate_tiered_receptive_fields(image_shape::Tuple{Int, Int};
                                           fovea_ratio::Float64 = 0.0354,
                                           ecc_scale_ratio::Float64 = 0.0707,
                                           alpha::Float64 = 3.0,
-                                          b_max_ratio::Float64 = 0.0354,
+                                          b_max_ratio::Float64 = 0.1,
                                           packing::Float64 = 1.5,
                                           packing_growth::Float64 = 0.0,
                                           packing_max::Float64 = 2.5,
@@ -133,15 +133,14 @@ function generate_tiered_receptive_fields(image_shape::Tuple{Int, Int};
     sizehint!(fields, 4096)
     push!(fields, ReceptiveField(0.0f0, 0.0f0, Float32(b_fov)))
 
-    d = 0.0
+    d = 0.0 # ring radius
+    b = field_radius(d) # radius of field
+    p = ring_packing(d) # spacing between fields on ring
     while true
-        b = field_radius(d)
-        p = ring_packing(d)
-        d_next = d + p * b
-        if d_next >= r_max
+        d += p * b
+        if d >= r_max
             break
         end
-        d = d_next
         b = field_radius(d)
         p = ring_packing(d)
         count = max(1, ceil(Int, 2.0 * π * d / (p * b)))
