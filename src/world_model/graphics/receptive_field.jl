@@ -8,15 +8,36 @@ struct ReceptiveField
     r::Float32
 end
 
-struct RFGeometry
+include("ggf.jl")
+
+"""
+    $(TYPEDEF)
+
+An array of Generative Receptive Fields (GFFs).
+
+$(TYPEDFIELDS)
+"""
+struct RFArray
     fields::Vector{ReceptiveField}
+    filters::Vector{GGF}
+end
+
+function gabor_receptive_fields(image_shape::Tuple{Int, Int}; kwargs...)
+    geom = generate_tiered_receptive_fields(image_shape; kwargs...)
+    n = length(geom)
+    filters = Vector{GGF}(undef, n)
+    @inbounds for i = 1:n
+        g = geom[i]
+        filters[i] = GGF(g)
+    end
+    RFArray(geom, filters)
 end
 
 function generate_receptive_fields(image_shape::Tuple{Int, Int};
                                    rf_floor_ratio::Float64 = 0.0078,
                                    ecc_scale_ratio::Float64 = 0.0707,
                                    packing::Float64 = 1.5,
-                                   max_radius_ratio::Float64 = 1.0)::RFGeometry
+                                   max_radius_ratio::Float64 = 1.0)::RFArray
     w, h = image_shape
     diag = sqrt(Float64(w^2 + h^2))
     r_max = Float64(diag * max_radius_ratio)
@@ -48,11 +69,11 @@ function generate_receptive_fields(image_shape::Tuple{Int, Int};
         end
     end
 
-    return RFGeometry(fields)
+    return RFArray(fields)
 end
 
 """
-    generate_tiered_receptive_fields(image_shape; kwargs...) -> RFGeometry
+    generate_tiered_receptive_fields(image_shape; kwargs...) -> RFArray
 
 Fixation-centred mosaic in two tiers. Inside radius `r_fov` the field radius is
 constant at `b_fov`. Outside it grows as a power law of the excess eccentricity,
@@ -87,7 +108,7 @@ so that fields in the periphery are farther apart as well as larger. Set
 
 # Returns
 
-`RFGeometry(fields)`, fields of `(x, y, r)` relative to the fixation at the
+`RFArray(fields)`, fields of `(x, y, r)` relative to the fixation at the
 origin. Fields are not clipped to the canvas.
 """
 function generate_tiered_receptive_fields(image_shape::Tuple{Int, Int};
@@ -99,7 +120,7 @@ function generate_tiered_receptive_fields(image_shape::Tuple{Int, Int};
                                           packing::Float64 = 1.5,
                                           packing_growth::Float64 = 0.0,
                                           packing_max::Float64 = 2.5,
-                                          max_radius_ratio::Float64 = 1.0)::RFGeometry
+                                          max_radius_ratio::Float64 = 1.0)::RFArray
     w, h = image_shape
     diag = sqrt(Float64(w^2 + h^2))
     r_max = Float64(diag * max_radius_ratio)
@@ -152,7 +173,7 @@ function generate_tiered_receptive_fields(image_shape::Tuple{Int, Int};
         end
     end
 
-    return RFGeometry(fields)
+    return RFArray(fields)
 end
 
 
@@ -200,7 +221,7 @@ function predict_rf_stats!(means::Matrix{Float32},
                            mu_rgb::MVector{3, Float32},
                            var_rgb::MVector{3, Float32},
                            fixation::SVector{2, Float32},
-                           geom::RFGeometry,
+                           geom::RFArray,
                            objects::AbstractVector{<:Disc})
     n_rf = length(geom.fields)
     n_obj = length(objects)

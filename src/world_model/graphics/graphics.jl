@@ -2,34 +2,34 @@ export GraphicsModel, RFGraphics, ReceptiveFields, receptive_fields
 
 include("receptive_field.jl")
 
-mutable struct RFGraphics <: GraphicsModel
-    geom::RFGeometry
-    fixation::MVector{2, Float32}
-    state::WorldState
-    
-    # Pre-allocated scratch buffers
-    means_buf::Matrix{Float32}
-    vars_buf::Matrix{Float32}
+"""
+    $(TYPEDEF)
 
-    mu_rgb::MVector{3, Float32}
-    var_rgb::MVector{3, Float32}
+Generative Receptive Fields graphics model.
+
+$(TYPEDFIELDS)
+"""
+mutable struct RFGraphics <: GraphicsModel
+    "Gabor generative fields in canonical image space"
+    fields::RFArray
+    "Current fixation point"
+    fixation::MVector{2, Float32}
+    "Reference to current world state"
+    state::WorldState
+    "Allocated array for Gabor responses"
+    means_buf::Matrix{ComplexF64}
 end
 
 function RFGraphics(image_shape::Tuple{Int, Int},
                     initial_fixation::SVector{2, Float32},
                     initial_scene::WorldState;
                     kwargs...)
-    # geom = generate_receptive_fields(image_shape; kwargs...)
-    geom = generate_tiered_receptive_fields(image_shape; kwargs...)
+    gfs = gabor_receptive_fields(image_shape; kwargs...)
+    init_fix = MVector{2, Float32}(initial_fixation)
     n_rf = length(geom.fields)
-    means_buf = Matrix{Float32}(undef, n_rf, 3)
-    vars_buf  = Matrix{Float32}(undef, n_rf, 3)
-
-    mu_rgb = MVector{3, Float32}(0.0f0, 0.0f0, 0.0f0)
-    var_rgb = MVector{3, Float32}(0.0f0, 0.0f0, 0.0f0)
-    
-    RFGraphics(geom, MVector{2, Float32}(initial_fixation), initial_scene, means_buf, vars_buf,
-               mu_rgb, var_rgb)
+    n_bank = size(banks, 1)
+    means_buf = Matrix{ComplexF64}(undef, n_rf, n_bank)
+    RFGraphics(fields, init_fix, initial_scene, means_buf)
 end
 
 function sync_scene(graphics::RFGraphics, scene::WorldState)
@@ -45,9 +45,10 @@ function sync_scene(graphics::RFGraphics, scene::WorldState, fixation::S2V)
 end
 
 function field_predict(graphics::RFGraphics)
-    predict_rf_stats!(graphics.means_buf, graphics.vars_buf,
-                      graphics.mu_rgb, graphics.var_rgb,
-                      SVector(graphics.fixation), graphics.geom, graphics.state.objects)
+    predict_rf_stats!(graphics.means_buf,
+                      SVector(graphics.fixation),
+                      graphics.geom,
+                      graphics.state.objects)
     
     n_rf = size(graphics.means_buf, 1)
     sample = Matrix{Float32}(undef, n_rf, 3)
