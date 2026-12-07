@@ -55,7 +55,7 @@ end
 md"""
 ## Geometry
 
-Field centres are relative to the fixation point (frame centre). If the ACE keyword name differs in your tree, change this cell only.
+Field centers are relative to the fixation point (frame center). If the ACE keyword name differs in your tree, change this cell only.
 """
 
 # ╔═╡ 20000000-0000-0000-0000-000000000006

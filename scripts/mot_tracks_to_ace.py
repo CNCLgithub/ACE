@@ -5,7 +5,7 @@ Input
   {data-dir}/tracks.zip          OSF ghd2k exp1, tracks/T001.csv ... T400.csv, no header
                                  col 0      : time in seconds, 50 Hz (20 ms steps)
                                  cols 1..12 : x1,y1,...,x6,y6 in degrees of visual angle,
-                                              arena-centred, y increasing downwards
+                                              arena-centerd, y increasing downwards
 Output (--out-dir)
   ace_traj_NNN.csv.gz            one file per stimulus trajectory, long format:
                                  traj, frame, time_s, object, x, y, vx, vy, radius, is_target

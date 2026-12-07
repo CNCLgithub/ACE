@@ -91,8 +91,8 @@ cellsize(r) = length(r) > 1 ? (last(r) - first(r)) / (length(r) - 1) : 1.0
 # i.e. the z axis is drawn dxc/dtc units per second. The limits are fixed rather
 # than autolimited, or Axis3 would rescale the box at every slider step as the
 # drawn artists change. Half a cell of margin is needed because a cube is
-# centred on its cell and a limit at the coordinate would clip it through its
-# centre.
+# centerd on its cell and a limit at the coordinate would clip it through its
+# center.
 function cube_geometry(xr, yr, tr, gaze)
     dx = cellsize(xr)
     dy = cellsize(yr)
@@ -220,7 +220,7 @@ function crop_occupied(A, xr, yr; frac = CROP_FRAC, pad = CROP_PAD)
     return A[i1:i2, j1:j2, :], xr[i1:i2], yr[j1:j2]
 end
 
-# Block-average the spatial axes by `s` and coarsen the axes to block centres.
+# Block-average the spatial axes by `s` and coarsen the axes to block centers.
 # The tensor is a density per unit area, so averaging rather than subsampling
 # keeps the values on the same scale: the integral is preserved because the cell
 # area grows by s^2. `fld` truncates, so up to s - 1 cells are dropped per axis.
@@ -241,9 +241,9 @@ function decimate_spatial(A, xr, yr; s = SPATIAL_STRIDE)
     blocks = reshape(A[1:nxd * s, 1:nyd * s, :], s, nxd, s, nyd, nt)
     B = dropdims(sum(blocks, dims = (1, 3)) ./ (s * s), dims = (1, 3))
 
-    centre(r, i) = mean(@view r[(i - 1) * s + 1:i * s])
-    xc = [centre(xr, i) for i in 1:nxd]
-    yc = [centre(yr, j) for j in 1:nyd]
+    center(r, i) = mean(@view r[(i - 1) * s + 1:i * s])
+    xc = [center(xr, i) for i in 1:nxd]
+    yc = [center(yr, j) for j in 1:nyd]
     return B, xc, yc
 end
 
@@ -350,7 +350,7 @@ function voxels!(ax, L, lo, hi, xr, yr, tr, g, tsl)
         g.dtc * (1 - VOX_GAP),
     )
     # meshscatter places the marker's own origin at the position, so the box is
-    # centred on the cell: min corner at -edge/2.
+    # centerd on the cell: min corner at -edge/2.
     box = Rect3f(Point3f(-0.5f0 .* edge), edge)
 
     # Two cube plots, one for the pooled past and one for the exact head frame:

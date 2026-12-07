@@ -43,7 +43,7 @@ end
     relevance_grid(targets, weights, sigma, bounds, n=48) -> Matrix{Float64}
 
 Sample `relevance_density` on an `n x n` lattice over `bounds = (x0, y0, x1, y1)`.
-Entry `[i, j]` corresponds to cell centre `(x0 + (i - 0.5) dx, y0 + (j - 0.5) dy)`.
+Entry `[i, j]` corresponds to cell center `(x0 + (i - 0.5) dx, y0 + (j - 0.5) dy)`.
 """
 function relevance_grid(targets::AbstractVector{S2V},
                         weights::AbstractVector{Float64},

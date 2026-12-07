@@ -115,53 +115,71 @@ function paint!(rf::AbstractVector{<:Real},
 end
 
 """
-    paint_receptive_fields!(graphics::RFGraphics; mode=:mean, fill_opacity=0.7, stroke_opacity=0.3)
+    $(TYPEDSIGNATURES)
+
+Root-mean-square modulus over the components of one field's jet.
+"""
+function jet_level(jet::AbstractVector{ComplexF64})
+    energy = 0.0
+    @inbounds for j in eachindex(jet)
+        energy += abs2(jet[j])
+    end
+    return sqrt(energy / length(jet))
+end
+
+"""
+    $(TYPEDSIGNATURES)
 
 Paints receptive fields in pure Julia without calling Python or JAX.
+
+The forward model produces one complex response per (scale, orientation)
+component and field. `:mean` paints each disc with the grey level
+`clamp(gain * RMS modulus, 0, 1)` of that field's jet; `:components` paints it
+with the mean real part of the jet, the analogue of the old per-channel mean.
 """
 function paint_receptive_fields!(graphics::RFGraphics;
                                 mode::Symbol = :mean,
+                                gain::Float64 = 1.0,
                                 fill_opacity::Float64 = 0.7,
                                 stroke_opacity::Float64 = 0.3)
 
     # 1. Forward model evaluation in pure Julia (in-place into pre-allocated buffers)
     fix_v = SVector{2, Float32}(graphics.fixation)
-    predict_rf_stats!(graphics.means_buf, graphics.vars_buf,
-                      graphics.mu_rgb, graphics.var_rgb,
-                      fix_v, graphics.geom, graphics.state.objects)
+    predict_rf_stats!(graphics.means_buf,
+                      fix_v,
+                      graphics.fields,
+                      graphics.state.objects)
 
-    fields = graphics.geom.fields
+    fields = graphics.fields.fields
     n_rf = length(fields)
     fix_x = fix_v[1]
     fix_y = fix_v[2]
 
     means = graphics.means_buf
-    vars  = graphics.vars_buf
 
     # 2. Render each receptive field
     @inbounds for i in 1:n_rf
         rf = fields[i]
         rf_pos_r = SVector{3, Float32}(rf.x + fix_x, rf.y + fix_y, rf.r)
+        jet = view(means, :, i)
 
         if mode === :mean
-            rgb = S3V(means[i, 1], means[i, 2], means[i, 3])
-            
-            # Filled receptive field circle
-            paint!(rf_pos_r, rgb; opacity=fill_opacity, mode=:fill)
-            
-            # Boundary stroke
-            if stroke_opacity > 0.0
-                paint!(rf_pos_r, S3V(1.0f0, 1.0f0, 1.0f0); opacity=stroke_opacity, mode=:stroke, line_width=1.0)
-            end
+            v = clamp(gain * jet_level(jet), 0.0, 1.0)
+            rgb = S3V(v, v, v)
+        elseif mode === :components
+            c = clamp(gain * sum(real, jet) / length(jet), 0.0, 1.0)
+            rgb = S3V(c, c, c)
+        else
+            error("unknown mode $(mode); use :mean or :components")
+        end
 
-        elseif mode === :variance
-            # Variance visualization
-            var_rgb = S3V(vars[i, 1], vars[i, 2], vars[i, 3])
-            
-            paint!(rf_pos_r, var_rgb; opacity=fill_opacity, mode=:fill)
-            if stroke_opacity > 0.0
-                paint!(rf_pos_r, var_rgb; opacity=stroke_opacity, mode=:stroke, line_width=1.0)
-            end
+        # Filled receptive field circle
+        paint!(rf_pos_r, rgb; opacity=fill_opacity, mode=:fill)
+
+        # Boundary stroke
+        if stroke_opacity > 0.0
+            paint!(rf_pos_r, S3V(1.0, 1.0, 1.0);
+                   opacity=stroke_opacity, mode=:stroke, line_width=1.0)
         end
     end
 
@@ -193,4 +211,87 @@ function paint_state(graphics::RFGraphics,
 
     ret_finish && finish()
     return d
+end
+
+# ------------------------------------------------------------------------------
+# Additions: jet and cloud inspection
+# ------------------------------------------------------------------------------
+
+"""
+    $(TYPEDSIGNATURES)
+
+Draws the components of field `i` as horizontal bars centerd on the field: one
+row per component, the real part above its imaginary part, lengths normalised by
+the largest modulus in that jet. The row order is the atom order of the bank,
+scale-major then orientation.
+"""
+function paint_jet!(graphics::RFGraphics, i::Int;
+                    width::Float64 = 60.0,
+                    row_height::Float64 = 2.0,
+                    opacity::Float64 = 0.9)
+    predict_rf_stats!(graphics.means_buf,
+                      SVector{2, Float32}(graphics.fixation),
+                      graphics.fields,
+                      graphics.state.objects)
+
+    rf = graphics.fields.fields[i]
+    jet = view(graphics.means_buf, :, i)
+    n_comp = length(jet)
+
+    peak = 0.0
+    for j in eachindex(jet)
+        peak = max(peak, abs(jet[j]))
+    end
+    if peak == 0.0
+        return nothing
+    end
+
+    base_x = Float64(rf.x) + Float64(graphics.fixation[1])
+    base_y = -(Float64(rf.y) + Float64(graphics.fixation[2]))
+
+    @layer begin
+        setopacity(opacity)
+        for j in 1:n_comp
+            re = real(jet[j]) / peak
+            im = imag(jet[j]) / peak
+            y = base_y + (j - 1) * 2 * row_height
+
+            sethue(Colors.RGB(0.30, 0.55, 0.85))
+            Luxor.box(Luxor.Point(base_x + 0.5 * width * re, y),
+                      abs(width * re), row_height, :fill)
+
+            sethue(Colors.RGB(0.90, 0.55, 0.10))
+            Luxor.box(Luxor.Point(base_x + 0.5 * width * im, y + row_height),
+                      abs(width * im), row_height, :fill)
+        end
+    end
+
+    return nothing
+end
+
+"""
+    $(TYPEDSIGNATURES)
+
+Draws the quadrature nodes that the forward model sums over, one dot per node.
+These are the same clouds returned by `graphics_state`.
+"""
+function paint_cloud!(graphics::RFGraphics;
+                      color::S3V = S3V(0.4, 0.9, 0.9),
+                      dot_radius::Float64 = 1.0)
+    fixation = SVector{2, Float32}(graphics.fixation)
+
+    @layer begin
+        sethue(Colors.RGB(clamp.(color, 0.0, 1.0)...))
+        setopacity(0.9)
+        for obj in graphics.state.objects
+            _, cloud, _ = graphics_state(obj, fixation)
+            for p in cloud
+                point = Luxor.Point(p[1] + Float64(fixation[1]),
+                                    -(p[2] + Float64(fixation[2])))
+                Luxor.circle(point, dot_radius, :fill)
+            end
+        end
+    end
+
+    return nothing
 end

@@ -22,15 +22,30 @@ struct RFArray
     filters::Vector{GGF}
 end
 
-function gabor_receptive_fields(image_shape::Tuple{Int, Int}; kwargs...)
-    geom = generate_tiered_receptive_fields(image_shape; kwargs...)
-    n = length(geom)
-    filters = Vector{GGF}(undef, n)
-    @inbounds for i = 1:n
-        g = geom[i]
-        filters[i] = GGF(g)
+import Base.length
+
+function Base.length(x::RFArray)
+    length(x.fields)
+end
+
+# TODO: untangle includes
+include("ggf_rendering.jl")
+
+"""
+    $(TYPEDSIGNATURES)
+
+One Gabor bank per field, with the default Gabor parameters.
+"""
+function gabor_bank(fields::Vector{ReceptiveField})
+    filters = Vector{GGF}(undef, length(fields))
+    @inbounds for i in eachindex(fields)
+        filters[i] = GGF(fields[i])
     end
-    RFArray(geom, filters)
+    return filters
+end
+
+function gabor_receptive_fields(image_shape::Tuple{Int, Int}; kwargs...)
+    return generate_tiered_receptive_fields(image_shape; kwargs...)
 end
 
 function generate_receptive_fields(image_shape::Tuple{Int, Int};
@@ -69,13 +84,13 @@ function generate_receptive_fields(image_shape::Tuple{Int, Int};
         end
     end
 
-    return RFArray(fields)
+    return RFArray(fields, gabor_bank(fields))
 end
 
 """
     generate_tiered_receptive_fields(image_shape; kwargs...) -> RFArray
 
-Fixation-centred mosaic in two tiers. Inside radius `r_fov` the field radius is
+Fixation-centerd mosaic in two tiers. Inside radius `r_fov` the field radius is
 constant at `b_fov`. Outside it grows as a power law of the excess eccentricity,
 
     b(d) = b_fov * (1 + (d - r_fov) / E_2)^alpha      for d > r_fov
@@ -108,8 +123,8 @@ so that fields in the periphery are farther apart as well as larger. Set
 
 # Returns
 
-`RFArray(fields)`, fields of `(x, y, r)` relative to the fixation at the
-origin. Fields are not clipped to the canvas.
+`RFArray` of fields of `(x, y, r)` relative to the fixation at the origin,
+each with its Gabor bank. Fields are not clipped to the canvas.
 """
 function generate_tiered_receptive_fields(image_shape::Tuple{Int, Int};
                                           rf_floor_ratio::Float64 = 0.0078,
@@ -173,7 +188,7 @@ function generate_tiered_receptive_fields(image_shape::Tuple{Int, Int};
         end
     end
 
-    return RFArray(fields)
+    return RFArray(fields, gabor_bank(fields))
 end
 
 
@@ -316,4 +331,82 @@ function rf_logpdf(obs::AbstractMatrix{Float32}, means::Matrix{Float32})::Float6
         ll -= log(x + BETA_LOG)
     end
     return Float64(ll)
+end
+
+# ==============================================================================
+# Jet Observation Model
+# ==============================================================================
+
+"""
+    $(TYPEDSIGNATURES)
+
+Number of jet components per field, `length(scales) * n_orientations`.
+"""
+function n_atoms(bank::RFArray)
+    if isempty(bank.filters)
+        error("cannot query the atom count of an empty RFArray")
+    end
+    return length(bank.filters[1].wavelets)
+end
+
+"""
+    $(TYPEDSIGNATURES)
+
+Per-component response standard deviation, as an `n_atoms × n_fields` matrix in
+the layout of `RFGraphics.means_buf`.
+
+The scale of component `j` is proportional to its envelope scale,
+`sigmas[j, i] = noise_scale * s_j`, the consequence of white input noise
+averaged by a filter of energy `∫|ψ|² ∝ s²`.
+"""
+function response_sigmas(bank::RFArray, noise_scale::Float64)
+    n_fields = length(bank.fields)
+    n_comp = n_atoms(bank)
+    sigmas = Matrix{Float64}(undef, n_comp, n_fields)
+    @inbounds for i = 1:n_fields
+        atoms = bank.filters[i].wavelets
+        for j = 1:n_comp
+            sigmas[j, i] = noise_scale * atoms[j].s
+        end
+    end
+    return sigmas
+end
+
+"""
+    $(TYPEDSIGNATURES)
+
+Log-density of an observed jet field under independent complex Gaussian noise.
+
+`obs`, `means` and `sigmas` are all `n_atoms × n_fields`. The real and
+imaginary parts of each component are independent normals of standard deviation
+`σ_j = sigmas[j, i]`, so the density of the `2N` real coordinates is
+
+    log p = -Σ_j [ log(2πσ_j²) + |x_j - μ_j|² / (2σ_j²) ].
+"""
+function jet_logpdf(obs::AbstractMatrix{ComplexF64},
+                    means::AbstractMatrix{ComplexF64},
+                    sigmas::AbstractMatrix{Float64})::Float64
+    if size(obs) != size(means)
+        error("observation and prediction must have the same shape")
+    end
+    if size(obs) != size(sigmas)
+        error("observation and noise scale must have the same shape")
+    end
+
+    for k in eachindex(sigmas)
+        if sigmas[k] <= 0.0
+            error("response scale must be positive")
+        end
+    end
+
+    n_comp, n_fields = size(obs)
+    ll = 0.0
+    @inbounds for i = 1:n_fields
+        for j = 1:n_comp
+            s2 = sigmas[j, i]^2
+            ll -= log(2 * π * s2)
+            ll -= abs2(obs[j, i] - means[j, i]) / (2 * s2)
+        end
+    end
+    return ll
 end

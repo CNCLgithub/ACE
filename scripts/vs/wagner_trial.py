@@ -55,14 +55,14 @@ SCREEN_H_PX = 1080
 SCREEN_W_CM = 90.70
 VIEW_DIST_CM = 106.0
 SCREEN_W_DEG = 2.0 * math.degrees(math.atan(SCREEN_W_CM / 2.0 / VIEW_DIST_CM))
-# Pixels per degree at the projection point (screen centre). Items were drawn at a
+# Pixels per degree at the projection point (screen center). Items were drawn at a
 # fixed pixel size, so this single scale also sets ring, rectangle and gap size.
 CM_PER_PX = SCREEN_W_CM / SCREEN_W_PX
 PX_PER_DEG = VIEW_DIST_CM * math.tan(math.radians(1.0)) / CM_PER_PX
 
 # The physical display subtends SCREEN_W_DEG across its full width, but a position
-# given in degrees from centre maps through tan, not through a constant scale:
-# 10 deg is 396 px from centre, not 414. The evidence for the projection is that
+# given in degrees from center maps through tan, not through a constant scale:
+# 10 deg is 396 px from center, not 414. The evidence for the projection is that
 # recorded fixations reach |y| = 13.78 deg, above the linear half-height of 13.03
 # deg and just above the projected half-height of 13.53 deg.
 SCREEN_HALF_W_DEG = math.degrees(math.atan((SCREEN_W_PX / 2.0) * CM_PER_PX / VIEW_DIST_CM))
@@ -134,6 +134,6 @@ def _as_int(value):
 
 
 def deg_to_px(x_deg, y_deg):
-    """Degrees from screen centre, y positive upwards, to pixel coordinates."""
+    """Degrees from screen center, y positive upwards, to pixel coordinates."""
     return (SCREEN_W_PX / 2.0 + VIEW_DIST_CM * math.tan(math.radians(x_deg)) / CM_PER_PX,
             SCREEN_H_PX / 2.0 - VIEW_DIST_CM * math.tan(math.radians(y_deg)) / CM_PER_PX)

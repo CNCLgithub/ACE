@@ -30,8 +30,8 @@ function paint_attention_bar!(
 )
     load = clamp(load, 0.02, 1.0)
 
-    # ── Position: right side of canvas, vertically centred ──────────────────
-    # Luxor origin() is at canvas centre, y-axis points DOWN
+    # ── Position: right side of canvas, vertically centerd ──────────────────
+    # Luxor origin() is at canvas center, y-axis points DOWN
     bar_x = canvas_w/2 - margin - bar_w/2
     bar_y = -bar_h/2                # top of bar in Luxor coords
 
@@ -45,7 +45,7 @@ function paint_attention_bar!(
     # ── Filled portion (grows upward from bottom) ───────────────────────────
     fill_h   = bar_h * load
     fill_top = bar_y + (bar_h - fill_h)          # top edge of filled rect
-    fill_cy  = fill_top + fill_h/2               # centre in Luxor coords
+    fill_cy  = fill_top + fill_h/2               # center in Luxor coords
 
     r,g,b = _interpolate_color(S3V(0., 0., 1.), S3V(1., 0., 0.), load)
     # hue  = hue_low + load * (hue_high - hue_low) # interpolate green→red

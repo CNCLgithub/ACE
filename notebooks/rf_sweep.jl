@@ -22,7 +22,7 @@ md"""
 
 **Question.** How much log-likelihood does the model lose when an object's predicted position is on the wrong side of the display?
 
-**Procedure.** Fixation is centred. One object of radius 15 px is placed at the centre of a large peripheral field at 3 o'clock. The observation is the noise-free coverage that this object produces. The predicted position is then translated along the straight line through the fixation point to the 9 o'clock field, and the total log-likelihood is plotted against displacement.
+**Procedure.** Fixation is centerd. One object of radius 15 px is placed at the center of a large peripheral field at 3 o'clock. The observation is the noise-free coverage that this object produces. The predicted position is then translated along the straight line through the fixation point to the 9 o'clock field, and the total log-likelihood is plotted against displacement.
 
 Two densities are scored on the same observation: the linear Gaussian on coverage, $\ell=-\sum (x-\mu)^2/2\sigma^2$ with $\sigma=0.1$, and the log readout currently in the model, $\ell=-\sum [\log(x+\beta)-\log(\mu+\beta)]^2/2\sigma_y^2$ with $\beta=10^{-3}$, $\sigma_y=0.4$. All three colour channels are identical because the object is white on black, so every sum is multiplied by three.
 """
@@ -89,7 +89,7 @@ end
 md"""
 ## The object and its observation
 
-The field is chosen as the largest one whose centre lies at 3 o'clock and inside the 400 px frame. Its centre distance $d$ and radius $\rho$ are printed with the coverage the object produces in it. Only one field sees the object, because peripheral centres are further apart than a field radius.
+The field is chosen as the largest one whose center lies at 3 o'clock and inside the 400 px frame. Its center distance $d$ and radius $\rho$ are printed with the coverage the object produces in it. Only one field sees the object, because peripheral centers are further apart than a field radius.
 """
 
 # ╔═╡ a0000000-0000-0000-0000-000000000006

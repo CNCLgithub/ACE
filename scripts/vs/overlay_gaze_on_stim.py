@@ -3,7 +3,7 @@
     python "Overlay Wagner Gaze.py" --stimulus stim.png --trajectory traj.csv --out overlay.png
 
 The two inputs share a coordinate system already: stimulus positions and gaze
-positions are both in degrees from screen centre, so there is no registration
+positions are both in degrees from screen center, so there is no registration
 step. Fixations are numbered in order and scaled by duration.
 """
 

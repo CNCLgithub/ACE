@@ -28,7 +28,7 @@ import wagner_trial as wt
 SUPERSAMPLE = 3
 
 
-def rectangle_segments(centre_deg, gap_side, long_deg, short_deg, gap_deg):
+def rectangle_segments(center_deg, gap_side, long_deg, short_deg, gap_deg):
     """Return the four sides of a rectangle as degree-space segments.
 
     Local frame: long axis on x, short axis on y. The gap sits on one long side.
@@ -75,14 +75,14 @@ def rectangle_segments(centre_deg, gap_side, long_deg, short_deg, gap_deg):
     for start, end in segments:
         pair = []
         for lx, ly in (start, end):
-            x = lx * cos_a - ly * sin_a + centre_deg[0]
-            y = lx * sin_a + ly * cos_a + centre_deg[1]
+            x = lx * cos_a - ly * sin_a + center_deg[0]
+            y = lx * sin_a + ly * cos_a + center_deg[1]
             pair.append((x, y))
         out.append(tuple(pair))
     return out
 
 
-def plain_segments(centre_deg, theta_deg, long_deg, short_deg):
+def plain_segments(center_deg, theta_deg, long_deg, short_deg):
     """Return the four sides of a gapless rectangle rotated by theta_deg."""
     half_long = long_deg / 2.0
     half_short = short_deg / 2.0
@@ -98,8 +98,8 @@ def plain_segments(centre_deg, theta_deg, long_deg, short_deg):
     for index in range(4):
         pair = []
         for lx, ly in (corners[index], corners[(index + 1) % 4]):
-            x = lx * cos_a - ly * sin_a + centre_deg[0]
-            y = lx * sin_a + ly * cos_a + centre_deg[1]
+            x = lx * cos_a - ly * sin_a + center_deg[0]
+            y = lx * sin_a + ly * cos_a + center_deg[1]
             pair.append((x, y))
         out.append(tuple(pair))
     return out
@@ -159,7 +159,7 @@ def render(trial, seed=0):
     colours = wt.ring_colour(trial["participant"])
     easy = trial["target_kind"] == 1
 
-    # Fixation cross at screen centre, 0.60 deg overall.
+    # Fixation cross at screen center, 0.60 deg overall.
     px_per_deg = wt.PX_PER_DEG * scale
     cx = wt.SCREEN_W_PX / 2.0 * scale
     cy = wt.SCREEN_H_PX / 2.0 * scale
@@ -178,19 +178,19 @@ def render(trial, seed=0):
         colour = colours[is_easy_set]
         gap_deg = wt.GAP_EASY_DEG if is_easy_set else wt.GAP_DIFFICULT_DEG
 
-        centre = (item["x"], item["y"])
+        center = (item["x"], item["y"])
         draw_ring(draw, item, colour, scale)
 
         if role.endswith("target"):
             gap_side = trial["gap_easy"] if role == "easy_target" else trial["gap_difficult"]
             gap_side = gap_side or 1
-            segments = rectangle_segments(centre, gap_side, wt.RECT_LONG_DEG,
+            segments = rectangle_segments(center, gap_side, wt.RECT_LONG_DEG,
                                           wt.RECT_SHORT_DEG, gap_deg)
             crisp_rects.append(segments)
         else:
             # Not recorded: which diagonal the distractor took.
             theta = rng.choice([45.0, 135.0])
-            segments = plain_segments(centre, theta, wt.RECT_LONG_DEG,
+            segments = plain_segments(center, theta, wt.RECT_LONG_DEG,
                                       wt.RECT_SHORT_DEG)
             draw_rect(draw, segments, scale)
 

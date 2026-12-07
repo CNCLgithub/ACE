@@ -105,7 +105,7 @@ why it multiplies the whole sum rather than each point.
 md"""
 ## 2. Gabor bank design
 
-An `Atom` is one Gabor receptive field: a Gaussian envelope of scale `σ` centred
+An `Atom` is one Gabor receptive field: a Gaussian envelope of scale `σ` centerd
 at `c`, with a sinusoidal carrier of wavevector `k`. The carrier magnitude is
 set through the ratio `λ/σ`, which is the only choice that matters for the
 shape; `λ/σ = 2.5` gives roughly 1.5 visible cycles inside the envelope.
@@ -118,7 +118,7 @@ shape; `λ/σ = 2.5` gives roughly 1.5 visible cycles inside the envelope.
 One Gabor receptive field.
 
 # Fields
-- `c`: envelope centre in image coordinates, in degrees.
+- `c`: envelope center in image coordinates, in degrees.
 - `σ`: envelope standard deviation, in degrees.
 - `k`: carrier wavevector in radians per degree.
 """
@@ -167,7 +167,7 @@ gabor(a::Atom, y::AbstractVector{<:Real}) = gabor(a, SVector{2,Float64}(y[1], y[
 """
     jet_bank(scales, θs; λ_over_σ = 2.5)
 
-Bank of atoms all centred on the origin, one per (scale, orientation) pair.
+Bank of atoms all centerd on the origin, one per (scale, orientation) pair.
 
 This is the bank a jet is defined against: its length is the number of
 components. Order is scale-major, then orientation.
@@ -188,7 +188,7 @@ end
     spatial_bank(scales, θs, extent, n; λ_over_σ = 2.5)
 
 Bank with every (scale, orientation) repeated at each node of an `n x n` grid of
-centres spanning `[-extent, extent]²`.
+centers spanning `[-extent, extent]²`.
 
 Used to draw activity maps of a whole scene. Length is
 `n * n * length(scales) * length(θs)`.
@@ -289,7 +289,7 @@ jet. All constructors below therefore return equal weights that sum to the area.
 Uniform quadrature of a disc of radius `R` with `n_r` radial and `n_a` angular
 points, `n_r * n_a` in total.
 
-Points sit at the centre of equal-area annuli, so the rule is exact for
+Points sit at the center of equal-area annuli, so the rule is exact for
 constants. Weights sum to `π R²`.
 """
 function disc_cloud(R::Float64, n_r::Int, n_a::Int)
@@ -311,7 +311,7 @@ end
 """
     point_disc_cloud(R)
 
-One point for a disc: the centre of mass, weight `π R²`.
+One point for a disc: the center of mass, weight `π R²`.
 
 The crudest possible quadrature. Adequate while `R < σ`; its error is measured
 in section 5.
@@ -335,19 +335,19 @@ end
 
 # ╔═╡ 33333333-0000-0000-0000-000000000005
 """
-    arc_cloud(R, span, n; thickness = 0.15, centre = π/2)
+    arc_cloud(R, span, n; thickness = 0.15, center = π/2)
 
 Quadrature of a stroked circular arc (the letter C) of radius `R` spanning
-`span` radians, with `n` points along the stroke centreline.
+`span` radians, with `n` points along the stroke centerline.
 
 Weights are equal and sum to the stroke area `thickness * R * span`; the stroke
 width itself is not resolved, being below the finest envelope in every
 configuration used here.
 """
 function arc_cloud(R::Float64, span::Float64, n::Int;
-                  thickness::Float64 = 0.15, centre::Float64 = π / 2)
+                  thickness::Float64 = 0.15, center::Float64 = π / 2)
     A = thickness * R * span
-    θ0 = centre - span / 2
+    θ0 = center - span / 2
     pts = [SVector(R * cos(θ0 + (i - 0.5) * span / n), R * sin(θ0 + (i - 0.5) * span / n))
            for i in 1:n]
     return pts, fill(A / n, n)
@@ -478,7 +478,7 @@ end
 md"""
 ## 5. Component responses for common objects
 
-Each row is one object, centred at the origin under the identity pose. Bars are
+Each row is one object, centerd at the origin under the identity pose. Bars are
 the jet components in the order of `atoms`: blue is the real part, orange the
 imaginary part. This is the panel-H view, now driven by the sliders above.
 """
@@ -869,14 +869,14 @@ begin
     ellipse_mask(a::Float64, b::Float64) = (x, y) -> (x / a)^2 + (y / b)^2 <= 1.0
     
     """
-        arc_mask(R, span; thickness = 0.15, centre = π/2)
+        arc_mask(R, span; thickness = 0.15, center = π/2)
     
     Struck circular band of radius `R` and angular span `span`, matching
     `arc_cloud`. The band is rectangular in `(r, θ)`, so its area is
     `thickness * R * span` exactly, as for the cloud weights.
     """
-    function arc_mask(R::Float64, span::Float64; thickness::Float64 = 0.15, centre::Float64 = π / 2)
-        θ0 = centre - span / 2
+    function arc_mask(R::Float64, span::Float64; thickness::Float64 = 0.15, center::Float64 = π / 2)
+        θ0 = center - span / 2
         return (x, y) -> begin
             r = hypot(x, y)
             dθ = mod(atan(y, x) - θ0, 2π)
@@ -901,7 +901,7 @@ Jet obtained by filtering a pixel image with the same bank.
 `Vector{ComplexF64}` of length `length(atoms)`, equal to
 `Σ_pixels ρ ψ_j(x_pixel) dx²`.
 
-Atoms are evaluated at pixel centres as continuous functions; no pixel is
+Atoms are evaluated at pixel centers as continuous functions; no pixel is
 snapped or resampled, which keeps the comparison free of phase error.
 """
 function encode_image(atoms::Vector{Atom}, ρ::Matrix{Float64},
@@ -1221,7 +1221,7 @@ Covariance of the jet, flattened as `(Re μ_1, …, Re μ_N, Im μ_1, …, Im μ
   produced by independent noise before filtering; it is block diagonal between
   the real and imaginary halves but not diagonal within a half.
 
-`:gram` requires all atoms to share one envelope centre. Its diagonal entries
+`:gram` requires all atoms to share one envelope center. Its diagonal entries
 are `π σ_env² σ²`, so it is not on the same scale as `:diag`; quantities that
 are ratios of two distances in `Σ` are unaffected.
 """
@@ -1236,7 +1236,7 @@ function cov_jet(atoms::Vector{Atom}, σ::Float64; mode::Symbol = :diag)
         return Σ
     end
     c0 = atoms[1].c
-    @assert all(a -> a.c == c0, atoms) "gram form needs a common envelope centre"
+    @assert all(a -> a.c == c0, atoms) "gram form needs a common envelope center"
     for j in 1:N, k in 1:N
         a, b = atoms[j], atoms[k]
         q2 = a.σ^2 * b.σ^2 / (a.σ^2 + b.σ^2)
