@@ -1,8 +1,7 @@
 export init_viz!,
     paint!,
     paint_state,
-    paint_masks,
-    jet_colour
+    paint_masks
 
 import Colors
 
@@ -115,251 +114,127 @@ function paint!(rf::AbstractVector{<:Real},
     return nothing
 end
 
-"""
-    $(TYPEDSIGNATURES)
 
-Root-mean-square modulus over the components of one field's jet.
-"""
-function jet_level(jet::AbstractVector{ComplexF64})
-    energy = 0.0
-    @inbounds for j in eachindex(jet)
-        energy += abs2(jet[j])
-    end
-    return sqrt(energy / length(jet))
-end
+# ------------------------------------------------------------------------------
+# Receptive-field pane
+# ------------------------------------------------------------------------------
 
 """
     $(TYPEDSIGNATURES)
 
-Colour of one field's jet: hue is the dominant carrier orientation, saturation
-its coherence, value the response magnitude.
+Paints one disc per receptive field. A field is **lit** (white) when some object
+disc intersects it, and left black otherwise. No forward model is evaluated and
+no jet is read: the pane answers one question, whether an object is present in
+this receptive field.
 
-`u = Σ_j |z_j|² (cos 2θ_j, sin 2θ_j)` sums each component's energy along the
-orientation circle doubled in angle, because a Gabor pair at `θ` and `θ + π` is
-the same filter. The resultant length `|u| / Σ_j |z_j|²` lies in `[0, 1]`: one
-orientation dominates (near 1, a contour) or the energy is spread evenly over
-orientations (near 0, an edge-free or texture-filled field, drawn grey).
+The field's position in the world is `rf + fixation`, computed from the
+`fixation` argument alone. Nothing is read from `graphics.fixation`, so the pane
+shows the mosaic at whichever point the caller names, and it is drawn in world
+coordinates, like `paint_state(ws::WorldState, wm::WorldModel)` and like the
+relevance map, so the panes share one origin.
 
-The doubled-angle mean `½ atan(u₂, u₁)` is in `[-π/2, π/2)`; it is wrapped into
-`[0, π)` before it becomes the hue, so the wheel repeats twice over the
-orientation circle.
+A field is lit when the distance between its centre and an object centre is less
+than `rf.r + obj.radius`, that is, when the two discs overlap. Set
+`criterion = :centre` to light only those fields whose disc contains the object
+centre, `d < rf.r`, which is stricter and marks roughly one field per object.
 
 # Keyword arguments
-- `gain`: multiplies the RMS modulus before clamping to `[0, 1]`.
-- `gamma`: exponent applied to the clamped magnitude. `1` is linear in
-  amplitude, `0.5` is linear in energy.
-- `saturation`, `value`: if given, override the computed channels and keep the
-  hue. Used to draw a saturated version of the same colour as a ring.
-"""
-function jet_colour(atoms::AbstractVector{GGFAtom},
-                    jet::AbstractVector{ComplexF64};
-                    gain::Float64 = 1.0,
-                    gamma::Float64 = 1.0,
-                    saturation::Union{Nothing, Float64} = nothing,
-                    value::Union{Nothing, Float64} = nothing)
-    n = min(length(atoms), length(jet))
-    if n == 0
-        return S3V(0.0, 0.0, 0.0)
-    end
-
-    u1 = 0.0
-    u2 = 0.0
-    e_tot = 0.0
-    energy = 0.0
-    @inbounds for j in 1:n
-        e = abs2(jet[j])
-        energy += e
-        e_tot += e
-        θ = atan(atoms[j].k[2], atoms[j].k[1])
-        u1 += e * cos(2θ)
-        u2 += e * sin(2θ)
-    end
-
-    rms = sqrt(energy / n)
-    if value === nothing
-        v = clamp(gain * rms, 0.0, 1.0)^gamma
-    else
-        v = value
-    end
-
-    if e_tot <= 0.0
-        return S3V(v, v, v)
-    end
-
-    coh = clamp(sqrt(u1^2 + u2^2) / e_tot, 0.0, 1.0)
-    if saturation !== nothing
-        coh = saturation
-    end
-
-    θ = 0.5 * atan(u2, u1)
-    if θ < 0.0
-        θ += π
-    end
-    hue = 360.0 * θ / π
-
-    c = Colors.RGB(Colors.HSV(hue, coh, v))
-    return S3V(c.r, c.g, c.b)
-end
-
-"""
-    $(TYPEDSIGNATURES)
-
-Paints receptive fields in pure Julia without calling Python or JAX.
-
-The forward model produces one complex response per (scale, orientation)
-component and field. Three renderings of the jet are available:
-
-- `:mean` paints each disc with the grey level
-  `clamp(gain * RMS modulus, 0, 1)` of that field's jet.
-- `:components` paints it with the mean real part of the jet, the analogue of
-  the old per-channel mean.
-- `:colour` paints it with [`jet_colour`](@ref): hue is the dominant
-  orientation, saturation its coherence, brightness the RMS modulus. Fields
-  blind to orientation come out grey, so the grey scale of `:mean` survives as
-  the brightness channel and the hue carries the orientation of the contour the
-  field sees.
-
-# Keyword arguments
-- `fixation`: the point the mosaic is drawn around, in world coordinates. If
-  `nothing`, `graphics.fixation` is used. Painting never writes the fixation
-  back, so a caller can render a frame at a fixation other than the one the
-  model currently holds.
-- `objects`: the scene to render. If `nothing`, `graphics.state.objects`.
-- `normalise`: `:none` uses `gain` as given; `:peak` divides by the largest RMS
-  modulus over the mosaic first, so that the pane uses the full range whatever
-  the response scale of the forward model.
-- `gamma`: exponent on the normalised magnitude, applied in `:colour` mode only.
-  `0.5` compresses the dynamic range across the eccentricity gradient.
+- `fixation` (required): fixation point, world coordinates.
+- `objects`: scene; defaults to `graphics.state.objects`.
+- `criterion`: `:overlap` (default) or `:centre`.
 """
 function paint_receptive_fields!(graphics::RFGraphics;
-                                mode::Symbol = :mean,
-                                gain::Float64 = 1.0,
-                                fill_opacity::Float64 = 0.7,
-                                stroke_opacity::Float64 = 0.3,
-                                fixation::Union{Nothing, AbstractVector{<:Real}} = nothing,
-                                objects::Union{Nothing, AbstractVector{<:Object}} = nothing,
-                                normalise::Symbol = :none,
-                                gamma::Float64 = 1.0)
-
-    # 1. Forward model evaluation in pure Julia (in-place into pre-allocated buffers)
-    if fixation === nothing
-        fix_v = S2V32(graphics.fixation)
-    else
-        fix_v = S2V32(fixation)
-    end
-    if objects === nothing
-        scene_objects = graphics.state.objects
-    else
-        scene_objects = objects
-    end
-
-    predict_rf_stats!(graphics.means_buf,
-                      fix_v,
-                      graphics.fields,
-                      scene_objects)
+                                fixation::AbstractVector{<:Real},
+                                objects::Union{Nothing, AbstractVector} = nothing,
+                                criterion::Symbol = :overlap,
+                                fill_opacity::Float64 = 0.85,
+                                stroke_opacity::Float64 = 0.2,
+                                stroke_grey::Float64 = 0.45)
+    scene_objects = objects === nothing ? graphics.state.objects : objects
+    fix_x = Float64(fixation[1])
+    fix_y = Float64(fixation[2])
 
     fields = graphics.fields.fields
-    n_rf = length(fields)
-    fix_x = fix_v[1]
-    fix_y = fix_v[2]
+    @inbounds for rf in fields
+        cx = Float64(rf.x) + fix_x
+        cy = Float64(rf.y) + fix_y
+        r = Float64(rf.r)
 
-    means = graphics.means_buf
-
-    # 2. Response scale
-    scale = gain
-    if normalise === :peak
-        peak = 0.0
-        @inbounds for i in 1:n_rf
-            peak = max(peak, jet_level(view(means, :, i)))
-        end
-        if peak > 0.0
-            scale = gain / peak
-        end
-    elseif normalise !== :none
-        error("unknown normalise $(normalise); use :none or :peak")
-    end
-
-    # 3. Render each receptive field
-    @inbounds for i in 1:n_rf
-        rf = fields[i]
-        rf_pos_r = SVector{3, Float32}(rf.x + fix_x, rf.y + fix_y, rf.r)
-        jet = view(means, :, i)
-        stroke_color = S3V(1.0, 1.0, 1.0)
-
-        if mode === :mean
-            v = clamp(scale * jet_level(jet), 0.0, 1.0)
-            rgb = S3V(v, v, v)
-        elseif mode === :components
-            c = clamp(scale * sum(real, jet) / length(jet), 0.0, 1.0)
-            rgb = S3V(c, c, c)
-        elseif mode === :colour
-            atoms = graphics.fields.filters[i].wavelets
-            rgb = jet_colour(atoms, jet; gain = scale, gamma = gamma)
-            stroke_color = jet_colour(atoms, jet; gain = scale, gamma = gamma,
-                                      saturation = 1.0, value = 1.0)
-        else
-            error("unknown mode $(mode); use :mean, :components or :colour")
+        lit = false
+        for obj in scene_objects
+            d = hypot(Float64(obj.pos[1]) - cx, Float64(obj.pos[2]) - cy)
+            if criterion === :overlap
+                lit = d < r + Float64(obj.radius)
+            elseif criterion === :centre
+                lit = d < r
+            else
+                error("unknown criterion $(criterion); use :overlap or :centre")
+            end
+            lit && break
         end
 
-        # Filled receptive field circle
-        paint!(rf_pos_r, rgb; opacity=fill_opacity, mode=:fill)
-
-        # Boundary stroke
+        pos = SVector{3, Float64}(cx, cy, r)
+        fill_grey = lit ? 1.0 : 0.0
+        paint!(pos, S3V(fill_grey, fill_grey, fill_grey);
+               opacity = fill_opacity, mode = :fill)
         if stroke_opacity > 0.0
-            paint!(rf_pos_r, stroke_color;
-                   opacity=stroke_opacity, mode=:stroke, line_width=1.0)
+            paint!(pos, S3V(stroke_grey, stroke_grey, stroke_grey);
+                   opacity = stroke_opacity, mode = :stroke, line_width = 1.0)
         end
     end
-
     return nothing
 end
 
 """
-    paint_state(graphics::RFGraphics, scene::WorldState; mode=:mean, show_objects=false, canvas_dims=(400.0, 400.0), back_color="black", normalise=:none, gamma=1.0, fixation=nothing, ret_finish=true)
+    $(TYPEDSIGNATURES)
 
-Renders one frame of the receptive-field mosaic. `graphics.state` is set to
-`scene`, but `graphics.fixation` is left untouched: the fixation the pane is
-drawn at is `fixation` when given and `graphics.fixation` otherwise.
+Renders one frame of the receptive-field pane: `graphics.state` is set to
+`scene`, then `paint_receptive_fields!` draws the mosaic at `fixation`.
 
 `graphics.fixation` is written by the particle filter, whose `time_kernel` calls
-[`sync_scene`](@ref) once per particle, so after a perception step it holds the
-fixation of whichever particle was sampled last. A pane must therefore be
-rendered with an explicit `fixation`; otherwise it shows the mosaic at that
-leftover point rather than at the fixation the observation was drawn at.
+`sync_scene` once per particle, so after a perception step it holds the fixation
+of whichever particle was sampled last. Pass `fixation` explicitly to render the
+frame at the point the observation was drawn at; it is used when given and
+`graphics.fixation` otherwise, and it is never written back.
+
+`mode` is accepted and ignored, so that call sites written before the pane was
+reduced to an occupancy test keep working.
 """
 function paint_state(graphics::RFGraphics,
                      scene::WorldState;
-                     mode::Symbol = :mean,
+                     fixation::Union{Nothing, AbstractVector{<:Real}} = nothing,
                      show_objects::Bool = false,
+                     object_grey::Float64 = 0.5,
+                     object_opacity::Float64 = 0.35,
                      canvas_dims::Tuple{Float64, Float64} = (400.0, 400.0),
                      back_color::String = "black",
-                     fill_opacity::Float64 = 0.7,
-                     stroke_opacity::Float64 = 0.3,
-                     normalise::Symbol = :none,
-                     gamma::Float64 = 1.0,
-                     fixation::Union{Nothing, AbstractVector{<:Real}} = nothing,
+                     criterion::Symbol = :overlap,
+                     fill_opacity::Float64 = 0.85,
+                     stroke_opacity::Float64 = 0.2,
+                     mode::Symbol = :occupancy,
                      ret_finish::Bool = true)
     sync_scene(graphics, scene)
-    
+
     d = init_viz!(canvas_dims[1], canvas_dims[2], back_color)
-    
+
     if show_objects
         for obj in scene.objects
-            paint!(obj, S3V(0.8, 0.8, 0.8), 0.3)
+            paint!(obj, S3V(object_grey, object_grey, object_grey), object_opacity)
         end
     end
 
-    paint_receptive_fields!(graphics; mode=mode,
-                            fill_opacity=fill_opacity,
-                            stroke_opacity=stroke_opacity,
-                            normalise=normalise,
-                            gamma=gamma,
-                            fixation=fixation,
-                            objects=scene.objects)
+    fix = fixation === nothing ? S2V32(graphics.fixation) : fixation
+    paint_receptive_fields!(graphics;
+                            fixation = fix,
+                            objects = scene.objects,
+                            criterion = criterion,
+                            fill_opacity = fill_opacity,
+                            stroke_opacity = stroke_opacity)
 
     ret_finish && finish()
     return d
 end
+
 
 # ------------------------------------------------------------------------------
 # Additions: jet and cloud inspection

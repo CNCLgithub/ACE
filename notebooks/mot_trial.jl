@@ -95,7 +95,7 @@ contain `ace_traj_NNN.csv[.gz]` and, preferably, `ace_tracks_meta.csv`.
 
 # ╔═╡ 5e85800e-df74-4260-8699-fa1988e7e0b1
 config = (
-    max_frame = 150,
+    max_frame = 50,
     tracks_dir = abspath(@__DIR__, "..", "data", "mot", "ace"),
     traj = 2,
     stride = 3,
@@ -371,9 +371,10 @@ function run_trial(gt_states, wm)
 
         snapshots[t] = hcat(
             paint_state(gt_states[t], wm, true),
-            paint_state(wm.graphics, gt_states[t]; mode = :colour,
-                        normalise = :peak, gamma = 0.5, fixation = current_fix,
-                        show_objects = false, back_color = "black"),
+            paint_state(wm.graphics, gt_states[t];
+                        fixation = current_fix,
+                        criterion = :overlap,
+                        show_objects = true, back_color = "black"),
             relevance,
             inferred;
             hpad = 10
