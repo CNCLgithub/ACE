@@ -19,7 +19,7 @@ function predict_rf_stats!(mu_resp::Matrix{ComplexF64},
         for i = 1:n_rf
             rf = geom.fields[i]
             atoms = geom.filters[i].wavelets
-            intersects(rf, bbox) || continue
+            rf_intersects(rf, bbox) || continue
             acc_jet!(view(mu_resp, :, i), rf, atoms, cloud, weights)
         end
     end
@@ -82,7 +82,7 @@ function acc_jet!(resp,
     na = length(atoms)
     for p = eachindex(cloud)
         y = cloud[p]
-        !contains(rf, y) || continue
+        !rf_contains(rf, y) || continue
         w = weights[p]
         for i = 1:na
             resp[i] += w * gabor(atoms[i], y)
@@ -91,13 +91,13 @@ function acc_jet!(resp,
     return nothing
 end
 
-function intersects(rf::ReceptiveField, bbox::NTuple{4, Float64})
+function rf_intersects(rf::ReceptiveField, bbox::NTuple{4, Float64})
     min_x, min_y, max_x, max_y = bbox
     min(abs(rf.x - min_x), abs(rf.x - max_x)) < rf.r &&
         min(abs(rf.y - min_y), abs(rf.y - max_y)) < rf.r
 end
 
-function contains(rf::ReceptiveField, point::S2V)
+function rf_contains(rf::ReceptiveField, point::S2V)
     px,py = point
     sqrt((px-rf.x)^2 + (py-rf.y)^2) < rf.r
 end
