@@ -117,6 +117,31 @@ end
 
 # ------------------------------------------------------------------------------
 # Receptive-field pane
+
+"""
+    $(TYPEDSIGNATURES)
+
+Predicts the Gabor responses for the scene at `fixation` and returns the
+magnitude of every component: one column per field, one row per jet component,
+so `mag[j, i]` is `|mu[j, i]|` for field `i`.
+
+The observer's observation is `field_predict(graphics)` at the observation
+fixation, which calls the same `predict_rf_stats!`; with observation noise at
+zero the two agree exactly, so this is what the observer sees.
+"""
+function energy_field_responses(graphics::RFGraphics,
+                                fixation::AbstractVector{<:Real},
+                                objects::AbstractVector)
+    n_fields = length(graphics.fields)
+    n_comp = n_atoms(graphics.fields)
+    means = Matrix{ComplexF64}(undef, n_comp, n_fields)
+    predict_rf_stats!(means,
+                      S2V32(Float64(fixation[1]), Float64(fixation[2])),
+                      graphics.fields,
+                      objects)
+    return abs.(means)
+end
+
 # ------------------------------------------------------------------------------
 
 """
@@ -147,6 +172,8 @@ function paint_receptive_fields!(graphics::RFGraphics;
                                 fixation::AbstractVector{<:Real},
                                 objects::Union{Nothing, AbstractVector} = nothing,
                                 criterion::Symbol = :overlap,
+                                energy::Bool = true,
+                                fill_gamma::Float64 = 1.0,
                                 fill_opacity::Float64 = 0.85,
                                 stroke_opacity::Float64 = 0.2,
                                 stroke_grey::Float64 = 0.45)
@@ -154,8 +181,13 @@ function paint_receptive_fields!(graphics::RFGraphics;
     fix_x = Float64(fixation[1])
     fix_y = Float64(fixation[2])
 
+    mags = energy_field_responses(graphics, fixation, scene_objects)
+    n_comp = size(mags, 1)
+    peak = maximum(mags)
+    peak > 0.0 || (peak = 1.0)
+
     fields = graphics.fields.fields
-    @inbounds for rf in fields
+    @inbounds for (i, rf) in enumerate(fields)
         cx = Float64(rf.x) + fix_x
         cy = Float64(rf.y) + fix_y
         r = Float64(rf.r)
@@ -174,7 +206,15 @@ function paint_receptive_fields!(graphics::RFGraphics;
         end
 
         pos = SVector{3, Float64}(cx, cy, r)
-        fill_grey = lit ? 1.0 : 0.0
+        if energy
+            e = 0.0
+            for j = 1:n_comp
+                e += abs2(mags[j, i])
+            end
+            fill_grey = clamp(sqrt(e / n_comp) / peak, 0.0, 1.0)^fill_gamma
+        else
+            fill_grey = lit ? 1.0 : 0.0
+        end
         paint!(pos, S3V(fill_grey, fill_grey, fill_grey);
                opacity = fill_opacity, mode = :fill)
         if stroke_opacity > 0.0
@@ -209,6 +249,8 @@ function paint_state(graphics::RFGraphics,
                      canvas_dims::Tuple{Float64, Float64} = (400.0, 400.0),
                      back_color::String = "black",
                      criterion::Symbol = :overlap,
+                     energy::Bool = true,
+                     fill_gamma::Float64 = 1.0,
                      fill_opacity::Float64 = 0.85,
                      stroke_opacity::Float64 = 0.2,
                      mode::Symbol = :occupancy,
@@ -228,6 +270,8 @@ function paint_state(graphics::RFGraphics,
                             fixation = fix,
                             objects = scene.objects,
                             criterion = criterion,
+                            energy = energy,
+                            fill_gamma = fill_gamma,
                             fill_opacity = fill_opacity,
                             stroke_opacity = stroke_opacity)
 
