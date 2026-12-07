@@ -371,7 +371,8 @@ function run_trial(gt_states, wm)
 
         snapshots[t] = hcat(
             paint_state(gt_states[t], wm, true),
-            paint_state(wm.graphics, gt_states[t]; mode = :mean,
+            paint_state(wm.graphics, gt_states[t]; mode = :colour,
+                        normalise = :peak, gamma = 0.5, fixation = current_fix,
                         show_objects = false, back_color = "black"),
             relevance,
             inferred;
@@ -468,7 +469,7 @@ end
 # ╠═a3f563da-6435-4148-b76f-add056cd4074
 # ╟─4e023fc2-bd04-47db-aafc-af79187bfdd5
 # ╟─011c008c-6ef3-4efe-8227-f1578b35f1c8
-# ╠═6e57324b-e0fc-425f-9edf-9641c7c20abd
+# ╟─6e57324b-e0fc-425f-9edf-9641c7c20abd
 # ╟─c9f2a0b1-0f5f-4b7f-9d0e-6a1c9e0b7d31
 # ╟─d81c4a55-7c83-4e2b-9a55-2f5f4c2b6e10
 # ╠═e0b3d1c9-5f2a-4a4b-8c1d-3e7a9b6c5f42
