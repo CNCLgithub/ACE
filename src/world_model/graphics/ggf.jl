@@ -11,11 +11,11 @@ $(TYPEDFIELDS)
 """
 struct GGFAtom
     "envelope center in image coordinates, in degrees."
-    c::SVector{2,Float64}
+    c::S2V
     "envelope standard deviation, in degrees."
     s::Float64
     "carrier wavevector in radians per degree."
-    k::SVector{2,Float64}
+    k::S2V
 end
 
 struct GGF
@@ -23,8 +23,8 @@ struct GGF
 end
 
 function GGF(geo::ReceptiveField;
-             sigma_small::Float64 = 0.6,
-             sigma_large::Float64 = 1.2,
+             sigma_small::Float64 = 0.1,
+             sigma_large::Float64 = 0.3,
              n_orientations::Int = 4,
              )
     scales = [sigma_small * geo.r, sigma_large * geo.r]

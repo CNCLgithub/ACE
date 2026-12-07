@@ -95,7 +95,7 @@ contain `ace_traj_NNN.csv[.gz]` and, preferably, `ace_tracks_meta.csv`.
 
 # ╔═╡ 5e85800e-df74-4260-8699-fa1988e7e0b1
 config = (
-    max_frame = 50,
+    max_frame = 10,
     tracks_dir = abspath(@__DIR__, "..", "data", "mot", "ace"),
     traj = 2,
     stride = 3,
@@ -234,7 +234,7 @@ trajectory). The graphics model is unchanged from `fixation.jl`.
 # ╔═╡ a3f563da-6435-4148-b76f-add056cd4074
 begin
     motion = BrownianVel(; dimensions = S2V(Float64(config.arena), Float64(config.arena)),
-                         jitter = 5.0)
+                         jitter = 4.0)
     
     graphics = RFGraphics((config.arena, config.arena), S2V32(0, 0), gt_states[1];
                           alpha=1.5,
@@ -472,7 +472,7 @@ end
 # ╟─011c008c-6ef3-4efe-8227-f1578b35f1c8
 # ╟─6e57324b-e0fc-425f-9edf-9641c7c20abd
 # ╟─c9f2a0b1-0f5f-4b7f-9d0e-6a1c9e0b7d31
-# ╟─d81c4a55-7c83-4e2b-9a55-2f5f4c2b6e10
+# ╠═d81c4a55-7c83-4e2b-9a55-2f5f4c2b6e10
 # ╠═e0b3d1c9-5f2a-4a4b-8c1d-3e7a9b6c5f42
 # ╟─f2c9b7a3-1d4e-4f5a-8b6c-9d0e1f2a3b4c
 # ╟─a7f3c2d1-4b5e-4f6a-9c8d-2e1f0a3b5c7d

@@ -65,8 +65,9 @@ function field_predict(graphics::RFGraphics)
     sample = Matrix{ComplexF64}(undef, size(means))
     @inbounds for i in axes(means, 2)
         for j in axes(means, 1)
-            s = graphics.sigmas[j, i]
-            sample[j, i] = means[j, i] + s * randn() + im * s * randn()
+            sample[j, i] = means[j, i] 
+            # s = graphics.sigmas[j, i]
+            # sample[j, i] = means[j, i] + s * randn() + im * s * randn()
         end
     end
     return sample
