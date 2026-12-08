@@ -112,10 +112,10 @@ function LandoltC(prev::LandoltC, shift::LandoltShift, dims::S2V)
     #     resolve_oob(model.dimensions, prev.pos, shift.dt, bbox)
     new_pos = prev.pos + shift.d_pos
     new_theta = prev.theta + shift.d_theta
-    new_gap_dir = prev.gap_direction + shift.d_gap_dir
-    new_gap_width = prev.gap_width + shift.d_gap_width
-    LandoltC(new_pos, new_theta, prev.height, prev.width, new_gap_dir,
-             new_gap_width, prev.thickness)
+    new_gap_dir = clamp(prev.gap_direction + shift.d_gap_dir, 0., 2*pi)
+    new_gap_width = clamp(prev.gap_width + shift.d_gap_width, 0., 1.0)
+    LandoltC(new_pos, new_theta, prev.height, prev.width,
+             new_gap_width, new_gap_dir, prev.thickness)
 end
 
 # function resolve_oob(dimensions::S2V,

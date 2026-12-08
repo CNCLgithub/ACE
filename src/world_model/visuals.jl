@@ -267,7 +267,9 @@ function paint_receptive_fields!(graphics::RFGraphics;
                                 fill_gamma::Float64 = 1.0,
                                 fill_opacity::Float64 = 0.85,
                                 stroke_opacity::Float64 = 0.2,
-                                stroke_grey::Float64 = 0.45)
+                                stroke_grey::Float64 = 0.45,
+                                min_points::Float64 = 1.5,
+                                ppd::Float64 = 1.0)
     scene_objects = objects === nothing ? graphics.state.objects : objects
     fix_x = Float64(fixation[1])
     fix_y = Float64(fixation[2])
@@ -312,9 +314,15 @@ function paint_receptive_fields!(graphics::RFGraphics;
         if stroke_opacity > 0.0
             # Stroke as a fraction of the smallest field radius: a fixed width
             # is meaningless once the pane is in degrees rather than pixels.
+            # The width is in world units and the drawing is scaled by `ppd`,
+            # so a fraction of `r_min` alone shrinks below one canvas point
+            # when `ppd` is large and the snapshot is downsampled; the outline
+            # then disappears. Floor it at `min_points` canvas points, as
+            # `paint!(::LandoltC)` does.
+            lw = max(5.0 * r_min, min_points / ppd)
             paint!(pos, S3V(stroke_grey, stroke_grey, stroke_grey);
                    opacity = stroke_opacity, mode = :stroke,
-                   line_width = 0.12 * r_min)
+                   line_width = lw)
         end
     end
     return nothing
@@ -370,7 +378,8 @@ function paint_state(graphics::RFGraphics,
                             energy = energy,
                             fill_gamma = fill_gamma,
                             fill_opacity = fill_opacity,
-                            stroke_opacity = stroke_opacity)
+                            stroke_opacity = stroke_opacity,
+                            ppd = ppd)
 
     ret_finish && finish()
     return d

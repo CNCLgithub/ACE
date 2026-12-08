@@ -219,10 +219,10 @@ begin
     
     graphics = RFGraphics((config.arena, config.arena), S2V32(0, 0), gt_states[1];
                           noise_scale = 1.00,
-                          alpha=1.05,
-                          ecc_scale_ratio = .075,
-                          fovea_ratio = .10,
-                            rf_floor_ratio   = 0.01,
+                          alpha=1.25,
+                          ecc_scale_ratio = .05,
+                          fovea_ratio = .05,
+                            rf_floor_ratio   = 0.005,
                           packing = 1.5,
                           packing_growth = -0.001
                          )
