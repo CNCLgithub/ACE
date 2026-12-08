@@ -43,7 +43,8 @@ function step_module!(perception::MentalModule{V},
     return nothing
 end
 
-function paint_state(m::MentalModule{PFPerception}, ret_finish=true)
+function paint_state(m::MentalModule{PFPerception}, ret_finish=true;
+                     ppd::Float64 = 1.0)
     # unpack data
     p, q = mparse(m)
     _, istate, wm = p.initial_args
@@ -51,7 +52,7 @@ function paint_state(m::MentalModule{PFPerception}, ret_finish=true)
 
     # initialize
     x, y = wm.motion.dimensions
-    drawing = init_viz!(x, y)
+    drawing = init_viz!(x, y; ppd = ppd)
 
 
     # draw particle states

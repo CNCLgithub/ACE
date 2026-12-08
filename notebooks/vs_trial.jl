@@ -100,9 +100,10 @@ config = (
     participant = 1,
     trial = 1,
     arena = 60,          # visual field width, degrees
+    ppd = 16.0,          # canvas points per degree in the snapshots
     ntarget = 1,
     particles = 15,
-    n_frames = 1,        # static search display held for this many model steps
+    n_frames = 10,        # static search display held for this many model steps
     step_hz = 12.5,
     traj = 1,            # kept for the snapshot file name
 )
@@ -266,12 +267,17 @@ function init_model()
         cog_partition = WMPartition{ACE.PiTrace}(),
     ))
     
+    arena = config.arena
     fixation = MentalModule(GDFixation(;
         eta_saccade = 1E-6,
         lr = 1.0,
         momentum = 0.9,
         num_steps = 100,
-        sigma_fovea = 125.0,
+        # Both in degrees, like the scene. The defaults (bounds ±400,
+        # sigma_fovea 125) are pixel-scale and make the field and the fovea
+        # ~7x the arena.
+        bounds = (S2V(-arena / 2, -arena / 2), S2V(arena / 2, arena / 2)),
+        sigma_fovea = 8.0,
         gamma = 0.9,
         lambda_l2 = 0.0001,
         lambda_smooth = 0.0005,
@@ -341,17 +347,24 @@ function run_trial(gt_states, wm)
             fix_log[t, 5] = astate.avg_load
         end
 
-        inferred = paint_state(perception, false)
-        inferred = paint_state(decision_making, inferred, false)
-        inferred = paint_state(attention, inferred)
-        relevance = paint_state(fixation, true)
+        ppd = config.ppd
+        arena = config.arena
+        # One target box is a little larger than a stimulus (0.69 deg long).
+        box_size = 1.2
+
+        inferred = paint_state(perception, false; ppd = ppd)
+        inferred = paint_state(decision_making, inferred, false; box_size = box_size)
+        inferred = paint_state(attention, inferred; canvas_dims = (arena, arena))
+        relevance = paint_state(fixation, true; ppd = ppd, canvas_dims = (arena, arena))
 
         snapshots[t] = hcat(
-            paint_state(gt_states[t], wm, true),
+            paint_state(gt_states[t], wm, true; ppd = ppd),
             paint_state(wm.graphics, gt_states[t];
                         fixation = current_fix,
                         show_objects = true, back_color = "black",
-                        fill_gamma = 0.5),
+                        fill_gamma = 0.5,
+                        ppd = ppd,
+                       canvas_dims = (arena, arena)),
             relevance,
             inferred;
             hpad = 10

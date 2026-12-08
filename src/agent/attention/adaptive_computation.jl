@@ -238,7 +238,7 @@ function attention_map(a::MentalModule{<:AdaptiveComputation}, v::MentalModule{<
     np = length(traces)
     
     t, istate, wm = get_args(traces[1])
-    n = length(istate.objects)
+    n = length(istate)
 
     pos = [zeros(S2V) for _ in 1:n]
     avg_rel = zeros(n)

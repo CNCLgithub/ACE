@@ -5,17 +5,31 @@ export init_viz!,
 
 import Colors
 
-function init_viz!(w::Float64, h::Float64,
-                   back_color="black")
-    d = Drawing(w, h, :svg)
+"""
+    $(TYPEDSIGNATURES)
+
+New SVG drawing whose user coordinates are `w × h` world units, rendered at
+`ppd` canvas points per world unit. All panes take world units (degrees, for a
+scene built from visual angles) and the same `ppd`, so they can be concatenated
+side by side with their contents in register.
+
+`ppd = 1.0` reproduces the previous behaviour, where one world unit was one
+point; a 60-degree field then came out 60 pt wide and its 0.69-degree items were
+sub-pixel.
+"""
+function init_viz!(w::Real, h::Real,
+                   back_color="black"; ppd::Float64 = 1.0)
+    d = Drawing(w * ppd, h * ppd, :svg)
     origin()
     background(back_color)
+    scale(ppd)
     return d
 end
 
-function paint_state(ws::WorldState, wm::WorldModel, ret_finish=true)
+function paint_state(ws::WorldState, wm::WorldModel, ret_finish=true;
+                     ppd::Float64 = 1.0)
     x, y = wm.motion.dimensions
-    d = init_viz!(x, y)
+    d = init_viz!(x, y; ppd = ppd)
     n = length(ws.objects)
     for i = 1:n
         x = ws.objects[i]
@@ -77,7 +91,8 @@ Strokes the Landolt C as one open path: the rectangle boundary of half extents
 `gap_width` centred on `gap_direction`. ...
 """
 function paint!(c::LandoltC, color::S3V = S3V(0.0, 0.0, 0.0),
-                opacity::Float64 = 1.0)
+                opacity::Float64 = 1.0; min_points::Float64 = 1.5,
+                ppd::Float64 = 1.0)
     hl = c.height / 2                      # half long axis, local x
     hs = c.width / 2                       # half short axis, local y
     cost = cos(c.theta)
@@ -93,7 +108,7 @@ function paint!(c::LandoltC, color::S3V = S3V(0.0, 0.0, 0.0),
     @layer begin
         setopacity(opacity)
         sethue(c_rgb)
-        setline(c.thickness)
+        setline(max(c.thickness, min_points / ppd))
         setlinecap("butt")
         setlinejoin("miter")
         move(to_canvas(segs[1][1]))
@@ -195,6 +210,33 @@ object_extent(c::LandoltC) = hypot(c.height / 2, c.width / 2)
 """
     $(TYPEDSIGNATURES)
 
+Extent `(w, h)` of a pane covering `bounds = ((xmin, ymin), (xmax, ymax))`, in the
+same units as the bounds. Used to size a drawing from the field it displays so
+that the pane and its contents cannot drift apart.
+"""
+pane_extent(bounds) = (Float64(bounds[2][1]) - Float64(bounds[1][1]),
+                       Float64(bounds[2][2]) - Float64(bounds[1][2]))
+
+"""
+    $(TYPEDSIGNATURES)
+
+Extent `(w, h)` spanned by the receptive-field mosaic, in the same units as the
+field coordinates (degrees). The pane defaults to this so that the whole mosaic
+is drawn whatever the arena size.
+"""
+function _mosaic_extent(graphics::RFGraphics)
+    fs = graphics.fields.fields
+    isempty(fs) && return (1.0, 1.0)
+    x0 = minimum(Float64(rf.x) - Float64(rf.r) for rf in fs)
+    x1 = maximum(Float64(rf.x) + Float64(rf.r) for rf in fs)
+    y0 = minimum(Float64(rf.y) - Float64(rf.r) for rf in fs)
+    y1 = maximum(Float64(rf.y) + Float64(rf.r) for rf in fs)
+    return (x1 - x0, y1 - y0)
+end
+
+"""
+    $(TYPEDSIGNATURES)
+
 Paints one disc per receptive field. A field is **lit** (white) when some object
 disc intersects it, and left black otherwise. No forward model is evaluated and
 no jet is read: the pane answers one question, whether an object is present in
@@ -236,6 +278,7 @@ function paint_receptive_fields!(graphics::RFGraphics;
     peak > 0.0 || (peak = 1.0)
 
     fields = graphics.fields.fields
+    r_min = Float64(minimum(Float64(rf.r) for rf in fields))
     @inbounds for (i, rf) in enumerate(fields)
         cx = Float64(rf.x) + fix_x
         cy = Float64(rf.y) + fix_y
@@ -267,8 +310,11 @@ function paint_receptive_fields!(graphics::RFGraphics;
         paint!(pos, S3V(fill_grey, fill_grey, fill_grey);
                opacity = fill_opacity, mode = :fill)
         if stroke_opacity > 0.0
+            # Stroke as a fraction of the smallest field radius: a fixed width
+            # is meaningless once the pane is in degrees rather than pixels.
             paint!(pos, S3V(stroke_grey, stroke_grey, stroke_grey);
-                   opacity = stroke_opacity, mode = :stroke, line_width = 1.0)
+                   opacity = stroke_opacity, mode = :stroke,
+                   line_width = 0.12 * r_min)
         end
     end
     return nothing
@@ -295,7 +341,7 @@ function paint_state(graphics::RFGraphics,
                      show_objects::Bool = false,
                      object_grey::Float64 = 0.5,
                      object_opacity::Float64 = 0.35,
-                     canvas_dims::Tuple{Float64, Float64} = (400.0, 400.0),
+                     canvas_dims::Union{Nothing, Tuple{Vararg{Real, 2}}} = nothing,
                      back_color::String = "black",
                      criterion::Symbol = :overlap,
                      energy::Bool = true,
@@ -303,10 +349,12 @@ function paint_state(graphics::RFGraphics,
                      fill_opacity::Float64 = 0.85,
                      stroke_opacity::Float64 = 0.2,
                      mode::Symbol = :occupancy,
-                     ret_finish::Bool = true)
+                     ret_finish::Bool = true,
+                     ppd::Float64 = 1.0)
     sync_scene(graphics, scene)
 
-    d = init_viz!(canvas_dims[1], canvas_dims[2], back_color)
+    dims = canvas_dims === nothing ? _mosaic_extent(graphics) : canvas_dims
+    d = init_viz!(Float64(dims[1]), Float64(dims[2]), back_color; ppd = ppd)
 
     if show_objects
         for obj in scene.objects

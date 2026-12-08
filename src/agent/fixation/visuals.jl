@@ -131,7 +131,7 @@ function paint_relevance_map!(drawing,
                 setopacity(1.0)
                 sethue(r, g, b)
                 # Slight overlap hides seams between cells.
-                Luxor.box(Luxor.Point(cx, -cy), cw + 0.75, ch + 0.75, :fill)
+                Luxor.box(Luxor.Point(cx, -cy), cw + 0.0125 * cw, ch + 0.0125 * ch, :fill)
             end
         end
     end
@@ -159,13 +159,19 @@ function paint_fixation_overlay!(drawing,
     r_fix = relevance_density(state.targets, state.weights, sigma, fix_x, fix_y)
     r_pro = relevance_density(state.targets, state.weights, sigma, pro_x, pro_y)
 
+    # Pane decorations are sized as fractions of the field extent: the drawing
+    # is in world units, so fixed point sizes do not survive a change of scale.
+    half_w = Float64(prot.bounds[1][1])
+    half_h = Float64(prot.bounds[2][2])
+    ref = 2.0 * min(half_w, half_h)
+
     # Support points
     @layer begin
         setopacity(0.9)
         for i in eachindex(state.targets)
             x = state.targets[i][1]
             y = state.targets[i][2]
-            radius = 2.0 + 10.0 * state.weights[i]
+            radius = 0.033 * ref + 0.166 * ref * state.weights[i]
             sethue(0.75, 0.75, 0.75)
             setline(1.0)
             Luxor.circle(Luxor.Point(x, -y), radius, :stroke)
@@ -175,32 +181,37 @@ function paint_fixation_overlay!(drawing,
     # Proposal
     @layer begin
         sethue(1.0, 0.2, 0.9)
-        setline(1.6)
-        Luxor.circle(Luxor.Point(pro_x, -pro_y), 9.0, :stroke)
+        setline(0.027 * ref)
+        Luxor.circle(Luxor.Point(pro_x, -pro_y), 0.150 * ref, :stroke)
     end
 
     # Current fixation: crosshair
     @layer begin
         sethue(1.0, 1.0, 1.0)
-        setline(1.8)
-        Luxor.line(Luxor.Point(fix_x - 9.0, -fix_y), Luxor.Point(fix_x + 9.0, -fix_y), :stroke)
-        Luxor.line(Luxor.Point(fix_x, -fix_y - 9.0), Luxor.Point(fix_x, -fix_y + 9.0), :stroke)
-        setline(1.0)
+        setline(0.030 * ref)
+        Luxor.line(Luxor.Point(fix_x - 0.150 * ref, -fix_y),
+                   Luxor.Point(fix_x + 0.150 * ref, -fix_y), :stroke)
+        Luxor.line(Luxor.Point(fix_x, -fix_y - 0.150 * ref),
+                   Luxor.Point(fix_x, -fix_y + 0.150 * ref), :stroke)
+        setline(0.017 * ref)
         Luxor.circle(Luxor.Point(fix_x, -fix_y), Float64(prot.sigma_fovea), :stroke)
     end
 
-    # Readout
-    half_w = drawing.width / 2.0
-    half_h = drawing.height / 2.0
+    # Readout, anchored to the top-left corner of the field in world units.
+    # `drawing.width` counts canvas points, which differ from world units
+    # whenever `init_viz!` was called with `ppd != 1`.
     @layer begin
         sethue(1.0, 1.0, 1.0)
-        fontsize(10)
+        fontsize(0.170 * ref)
         text(@sprintf("R(fix)  %.4f", r_fix),
-             Luxor.Point(-half_w + 8.0, -half_h + 14.0), halign = :left, valign = :top)
+             Luxor.Point(-half_w + 0.13 * ref, -half_h + 0.23 * ref),
+             halign = :left, valign = :top)
         text(@sprintf("R(prop) %.4f", r_pro),
-             Luxor.Point(-half_w + 8.0, -half_h + 27.0), halign = :left, valign = :top)
+             Luxor.Point(-half_w + 0.13 * ref, -half_h + 0.45 * ref),
+             halign = :left, valign = :top)
         text(@sprintf("gain %.4f  eta %.4f", state.gain, prot.eta_saccade),
-             Luxor.Point(-half_w + 8.0, -half_h + 40.0), halign = :left, valign = :top)
+             Luxor.Point(-half_w + 0.13 * ref, -half_h + 0.67 * ref),
+             halign = :left, valign = :top)
     end
     return nothing
 end
@@ -214,11 +225,17 @@ commit to. Grey rings: relevance support points, radius proportional to mass.
 """
 function paint_state(f::MentalModule{<:GDFixation},
                      ret_finish::Bool = true;
-                     canvas_dims::Tuple{Float64, Float64} = (400.0, 400.0),
+                     canvas_dims::Union{Nothing, Tuple{Vararg{Real, 2}}} = nothing,
                      back_color::String = "black",
-                     grid::Int = 48)
+                     grid::Int = 48,
+                     ppd::Float64 = 1.0)
     prot, state = mparse(f)
-    drawing = init_viz!(canvas_dims[1], canvas_dims[2], back_color)
+    # The pane defaults to the extent of `prot.bounds`, the same coordinates the
+    # relevance map and the overlay are drawn in. A fixed default such as
+    # `(400.0, 400.0)` silently decouples the pane from the field whenever the
+    # bounds are not pixel-sized.
+    dims = canvas_dims === nothing ? pane_extent(prot.bounds) : canvas_dims
+    drawing = init_viz!(dims[1], dims[2], back_color; ppd = ppd)
     paint_relevance_map!(drawing, prot, state; grid = grid)
     paint_fixation_overlay!(drawing, prot, state)
     ret_finish && finish()

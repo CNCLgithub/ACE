@@ -1,30 +1,42 @@
 using Luxor: sethue, Point, circle, setopacity
 
+"""
+    $(TYPEDSIGNATURES)
+
+`canvas_dims` is the pane extent in world units. `drawing.width` and
+`drawing.height` are canvas points, which exceed the world extent whenever
+`init_viz!` was called with `ppd != 1`; pass the world extent here so the load
+bar is placed against the pane edge rather than outside it.
+"""
 function paint_state(att::MentalModule{AdaptiveComputation},
                      # dec::MentalModule{TargetDesignation},
-                     drawing, ret_finish=true)
-    paint_attention_hashmap!(drawing, att)
+                     drawing, ret_finish=true;
+                     canvas_dims::Union{Nothing, Tuple{Vararg{Real, 2}}} = nothing)
+    paint_attention_hashmap!(drawing, att; canvas_dims = canvas_dims)
     # paint_fixation_prediction!(drawing, att, dec)
-    paint_attention_load!(drawing, att)
+    paint_attention_load!(drawing, att; canvas_dims = canvas_dims)
     ret_finish && finish()
     return drawing
 end
 
-function paint_attention_load!(drawing, att::MentalModule{AdaptiveComputation})
+function paint_attention_load!(drawing, att::MentalModule{AdaptiveComputation};
+                               canvas_dims::Union{Nothing, Tuple{Vararg{Real, 2}}} = nothing)
     protocol, state = mparse(att)
     avg_load = state.avg_load
     load_percent = avg_load / protocol.load
-    paint_attention_bar!(load_percent, drawing.width, drawing.height)
+    w, h = canvas_dims === nothing ? (Float64(drawing.width), Float64(drawing.height)) : canvas_dims
+    paint_attention_bar!(load_percent, Float64(w), Float64(h))
     return nothing
 end
 
 function paint_attention_bar!(
     load::Float64,                  # value in [0, 1]
     canvas_w::Float64,
-    canvas_h::Float64,
-    bar_w::Float64  = 16.0,
-    bar_h::Float64  = 200.0,
-    margin::Float64 = 20.0,
+    canvas_h::Float64;
+    bar_w::Float64  = 0.030 * canvas_w,
+    bar_h::Float64  = 0.660 * canvas_h,
+    margin::Float64 = 0.060 * canvas_w,
+    fs::Float64     = 0.018 * canvas_h,
     hue_low::Float64  = 220.0/355.0,       # green  (hue in [0,1])
     hue_high::Float64 = 0.0,        # red
 )
@@ -69,19 +81,20 @@ function paint_attention_bar!(
     @layer begin
         sethue(1.0, 1.0, 1.0)
         setopacity(1.0)
-        fontsize(9)
+        fontsize(fs)
         text("$(round(Int, load*100))%",
-             Point(bar_x, bar_y - 8.0),
+             Point(bar_x, bar_y - 0.012 * canvas_h),
              halign=:center, valign=:bottom)
         text("Load",
-             Point(bar_x, bar_h/2 + 12.0),
+             Point(bar_x, bar_h/2 + 0.020 * canvas_h),
              halign=:center, valign=:bottom)
     end
 
     return nothing
 end
 
-function paint_attention_hashmap!(drawing, att::MentalModule{AdaptiveComputation})
+function paint_attention_hashmap!(drawing, att::MentalModule{AdaptiveComputation};
+                                  canvas_dims::Union{Nothing, Tuple{Vararg{Real, 2}}} = nothing)
     protocol, state = mparse(att)
     # No data
     isempty(state.dPi) && return nothing
@@ -90,11 +103,17 @@ function paint_attention_hashmap!(drawing, att::MentalModule{AdaptiveComputation
     npoints = length(state.dPi.samples)
     ws = softmax(collect(state.dPi.samples), protocol.itemp)
     map!(x -> x * load_pct / maximum(ws), ws)
+    # Star size is a fraction of the pane, not a constant: the pane is in world
+    # units, so a fixed radius is huge in a 60-degree field.
+    ref = canvas_dims === nothing ? min(Float64(drawing.width), Float64(drawing.height)) :
+                                    Float64(min(canvas_dims[1], canvas_dims[2]))
+    rmax = 0.080 * ref
+    rmin = 0.025 * ref
     for i = 1:npoints
         x,y,t = state.dPi.coords[i]
         w = ws[i]
         r,g,b = _interpolate_color(S3V(0., 0., 1.), S3V(1., 0., 0.), w)
-        radius = clamp(w*15.0, 5.0, 15.0)
+        radius = clamp(w * rmax, rmin, rmax)
         opacity = clamp(w * 0.8, 0.05, 1.0)
         # Luxor commands
         @layer begin

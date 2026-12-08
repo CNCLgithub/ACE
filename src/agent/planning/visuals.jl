@@ -1,7 +1,8 @@
 
 function paint_state(m::MentalModule{TargetDesignation},
-                     drawing, ret_finish=true)
-    paint_target_selections!(drawing, m)
+                     drawing, ret_finish=true;
+                     box_size::Float64 = 34.0)
+    paint_target_selections!(drawing, m; box_size = box_size)
     ret_finish && finish()
     return drawing
 end
@@ -37,7 +38,7 @@ function paint_target_selections!(drawing,
                 @layer begin
                     sethue(target_color)
                     setopacity(effective_alpha)
-                    setline(2.0 + 2.0 * conf)
+                    setline(box_size * (0.03 + 0.03 * conf))
                     
                     # Draw target bounding box
                     box(point, box_size, box_size, :stroke)
@@ -59,8 +60,9 @@ end
 
 Paints the Wagner search marginal over candidate targets onto `drawing`, ...
 """
-function paint_state(m::MentalModule{WagnerSearch}, drawing, ret_finish = true)
-    paint_target_marginal!(drawing, m)
+function paint_state(m::MentalModule{WagnerSearch}, drawing, ret_finish = true;
+                     box_size::Float64 = 34.0)
+    paint_target_marginal!(drawing, m; box_size = box_size)
     ret_finish && finish()
     return drawing
 end
@@ -108,7 +110,7 @@ function paint_target_marginal!(drawing,
         @layer begin
             sethue(r, g, b)
             setopacity(opacity)
-            setline(1.0 + 3.0 * w)
+            setline(box_size * (0.03 + 0.09 * w))
             box(point, side, side, :stroke)
             if w > 0.6
                 setopacity(opacity * 0.15)
