@@ -177,6 +177,7 @@ begin
                                          k * RECT_LONG, k * RECT_SHORT,
                                          gw, SIDE_DIR[2], k * RECT_THICK))
                 println("Target at index: $(length(objs))")
+                display(objs[end])
             else
                 theta = isodd(it.slot) ? pi / 4 : 3pi / 4
                 push!(objs, ACE.LandoltC(S2V(k * it.x, k * it.y), theta,
@@ -224,8 +225,8 @@ begin
                     thickness = k * RECT_THICK,
                     gap_small = k * GAP_DIFF,
                     gap_large = k * GAP_EASY,
-                    d_pos = 0.5,
-                    d_theta = 0.1,
+                    d_pos = 0.1,
+                    d_theta = 0.05,
                     d_gap_dir = 0.1,
                     d_gap_width = k * 0.1)
     

@@ -142,7 +142,6 @@ function attend!(att::MentalModule{AdaptiveComputation},
         trace = pf_state.traces[i]
         # determine the importance of each latent
         deltas = task_relevance!(aux, aux.dPi, aux.dS, vis_partition, trace)
-        @show deltas
         avg_mag_delta = logsumexp(avg_mag_delta, logsumexp(deltas))
         importance = softmax(deltas, itemp)
         tload = load(protocol, deltas)

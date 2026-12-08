@@ -12,7 +12,7 @@ function paint_state(att::MentalModule{AdaptiveComputation},
                      # dec::MentalModule{TargetDesignation},
                      drawing, ret_finish=true;
                      canvas_dims::Union{Nothing, Tuple{Vararg{Real, 2}}} = nothing)
-    paint_attention_hashmap!(drawing, att; canvas_dims = canvas_dims)
+    # paint_attention_hashmap!(drawing, att; canvas_dims = canvas_dims)
     # paint_fixation_prediction!(drawing, att, dec)
     paint_attention_load!(drawing, att; canvas_dims = canvas_dims)
     ret_finish && finish()

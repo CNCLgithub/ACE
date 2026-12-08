@@ -80,6 +80,7 @@ end
 function update_expectation!(state::WSState, p::WagnerSearch)
     expected_reward, target_weights =
         approximate_task_marginal(p, state.chain)
+    @show target_weights
     state.target_weights = target_weights
     # smoothing
     state.expectation = 0.1*state.expectation + 0.9*expected_reward
@@ -98,7 +99,13 @@ end
 function wagner_search_score(object::LandoltC)
     angle_score = abs(cos(2 * object.theta)) # up|down|left|right
     gap_score = abs(cos(object.gap_direction))
-    angle_score * gap_score
+    score = angle_score * gap_score
+    @show object.theta
+    @show angle_score
+    @show object.gap_direction
+    @show gap_score
+    @show score
+    score
 end
 
 function wagner_search_scores(trace::LTrace)
@@ -108,6 +115,7 @@ function wagner_search_scores(trace::LTrace)
     n = length(objects)
     scores = zeros(n)
     @inbounds for i = 1:n
+        println("Object IDX: $(i)")
         scores[i] = wagner_search_score(objects[i])
     end
     return scores

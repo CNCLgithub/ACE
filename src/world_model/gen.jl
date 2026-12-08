@@ -40,7 +40,7 @@ end
     
     # orientation: every pi/2
     theta_step ~ uniform_discrete(0, 3)
-    theta = theta_step * 0.5 * pi
+    theta = theta_step * 0.25 * pi
 
     # gap parameters
     # gap : [true: small, false: big]
