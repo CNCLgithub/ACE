@@ -23,8 +23,8 @@ struct GGF
 end
 
 function GGF(geo::ReceptiveField;
-             sigma_small::Float64 = 0.1,
-             sigma_large::Float64 = 0.3,
+             sigma_small::Float64 = 0.5,
+             sigma_large::Float64 = 1.0,
              n_orientations::Int = 4,
              )
     scales = [sigma_small * geo.r, sigma_large * geo.r]
@@ -58,7 +58,7 @@ bank is evaluated on, that is, image coordinates relative to the fixation.
 """
 function jet_bank(scales::Vector{Float64},
                   thetas::Vector{Float64},
-                  los::Float64 = 2.5;
+                  los::Float64 = 12.0;
                   center::S2V = S2V(0., 0.))
     n = length(scales) * length(thetas)
     atoms = Vector{GGFAtom}(undef, n)

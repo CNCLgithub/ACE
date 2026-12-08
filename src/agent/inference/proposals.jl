@@ -3,9 +3,9 @@
 # Ancestral Proposals
 ################################################################################
 
-function object_ancestral_proposal(trace::STrace,
+function object_ancestral_proposal(trace::Union{STrace, LTrace},
                                    idx::Int,
-                                   back::Int = 2)
+                                   back::Int = 1)
     t, _... = get_args(trace)
     t_range = max(1, t-back):t
     selection = select(

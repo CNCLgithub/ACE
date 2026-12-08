@@ -95,13 +95,13 @@ contain `ace_traj_NNN.csv[.gz]` and, preferably, `ace_tracks_meta.csv`.
 
 # ╔═╡ 5e85800e-df74-4260-8699-fa1988e7e0b1
 config = (
-    max_frame = 50,
+    max_frame = 150,
     tracks_dir = abspath(@__DIR__, "..", "data", "mot", "ace"),
-    traj = 2,
+    traj = 1,
     stride = 3,
     ntarget = 3,
     arena = 400,
-    particles = 10,
+    particles = 15,
 )
 
 # ╔═╡ cf3a05ac-1306-46ef-a4d8-c570b2a8b83b
@@ -115,40 +115,6 @@ from the generated tables. `.gz` input needs `CodecZlib` in the active
 project (`using DelimitedFiles` is in the helper cell itself); plain
 `.csv` needs no extra package.
 """
-
-# ╔═╡ 9e4a2b71-5c6f-4d38-a0b9-7f1c3e5d8b26
-begin
-    function _ace_read_bytes(path::AbstractString)
-        if endswith(path, ".gz")
-            # Imported here, not in the setup cell, so that a missing CodecZlib
-            # only breaks the .gz path and the cell stays re-runnable.
-            return transcode(CodecZlib.GzipDecompressor, read(path))
-        end
-        return read(path)
-    end
-    
-    function _ace_header(path::AbstractString)
-        line = first(eachline(IOBuffer(_ace_read_bytes(path))))
-        return strip.(split(line, ','))
-    end
-    
-    function _read_ace_table(path::AbstractString)
-        return readdlm(IOBuffer(_ace_read_bytes(path)), ',', Float64; skipstart = 1)
-    end
-    
-    function _ace_radius_from_meta_first(files, meta_path)
-        if meta_path === nothing
-            candidate = joinpath(dirname(files[1]), "ace_tracks_meta.csv")
-            meta_path = isfile(candidate) ? candidate : nothing
-        end
-        if meta_path !== nothing && isfile(meta_path)
-            meta, header = readdlm(meta_path, ',', String; header = true)
-            idx = findfirst(==("object_radius_units"), vec(header))
-            idx === nothing || return parse(Float64, meta[1, idx])
-        end
-        return 200.0 * 0.35 / 12.5
-    end
-end
 
 # ╔═╡ 3c7d9a10-8b2e-4c5d-9f1a-6d0b8e2c4a73
 """
@@ -205,6 +171,40 @@ function load_ace_tracks(dir::AbstractString; radius = nothing, meta_path = noth
     return tracks
 end
 
+# ╔═╡ 9e4a2b71-5c6f-4d38-a0b9-7f1c3e5d8b26
+begin
+    function _ace_read_bytes(path::AbstractString)
+        if endswith(path, ".gz")
+            # Imported here, not in the setup cell, so that a missing CodecZlib
+            # only breaks the .gz path and the cell stays re-runnable.
+            return transcode(CodecZlib.GzipDecompressor, read(path))
+        end
+        return read(path)
+    end
+    
+    function _ace_header(path::AbstractString)
+        line = first(eachline(IOBuffer(_ace_read_bytes(path))))
+        return strip.(split(line, ','))
+    end
+    
+    function _read_ace_table(path::AbstractString)
+        return readdlm(IOBuffer(_ace_read_bytes(path)), ',', Float64; skipstart = 1)
+    end
+    
+    function _ace_radius_from_meta_first(files, meta_path)
+        if meta_path === nothing
+            candidate = joinpath(dirname(files[1]), "ace_tracks_meta.csv")
+            meta_path = isfile(candidate) ? candidate : nothing
+        end
+        if meta_path !== nothing && isfile(meta_path)
+            meta, header = readdlm(meta_path, ',', String; header = true)
+            idx = findfirst(==("object_radius_units"), vec(header))
+            idx === nothing || return parse(Float64, meta[1, idx])
+        end
+        return 200.0 * 0.35 / 12.5
+    end
+end
+
 # ╔═╡ 5d0f462b-2555-434e-959a-b93b76d08ad4
 begin
     tracks = load_ace_tracks(config.tracks_dir)
@@ -234,15 +234,16 @@ trajectory). The graphics model is unchanged from `fixation.jl`.
 # ╔═╡ a3f563da-6435-4148-b76f-add056cd4074
 begin
     motion = BrownianVel(; dimensions = S2V(Float64(config.arena), Float64(config.arena)),
-                         jitter = 3.0)
+                         jitter = 7.0)
     
     graphics = RFGraphics((config.arena, config.arena), S2V32(0, 0), gt_states[1];
-                          alpha=1.5,
-                          ecc_scale_ratio = .05,
-                                 # rf_floor_ratio   = 0.001414,  # 0.020 deg = 0.8 px
-                                 # ecc_scale_ratio  = 0.0707,    # E_2 = 1 deg = 40 px
-                                 # packing          = 1.5,
-                                 # max_radius_ratio = 0.75
+                          noise_scale = 1.00,
+                          alpha=1.05,
+                          ecc_scale_ratio = .075,
+                          fovea_ratio = .10,
+                            rf_floor_ratio   = 0.02,
+                          packing = 1.5,
+                          packing_growth = -0.001
                          )
     @show length(graphics.fields.fields)
     wm = WorldModel(motion, graphics)

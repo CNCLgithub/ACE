@@ -1,4 +1,5 @@
-export MotionModel, BrownianVel
+export MotionModel, BrownianVel,
+    LandoltMotion
 
 
 @kwdef struct BrownianVel <: MotionModel
@@ -60,3 +61,74 @@ function resolve_oob(dimensions::S2V,
     end
     new_pos, vel
 end
+
+@kwdef struct LandoltMotion <: MotionModel
+    "Scene dimensions"
+    dimensions::S2V = S2V(400., 400.)
+    "Position jitter"
+    d_pos::Float64 = 0.1
+    "Theta (orientation) jitter"
+    d_theta::Float64 = 1.0
+    d_gap_dir::Float64 = 1.0
+    "Gap size jitter"
+    d_gap_width::Float64 = 0.1
+end
+
+struct LandoltShift
+    d_pos::S2V
+    d_theta::Float64
+    d_gap_dir::Float64
+    d_gap_width::Float64
+end
+
+function prior_params(model::LandoltMotion, prev::WorldState)
+    Fill(model, length(prev.objects))
+end
+
+function resolve_motion(model::LandoltMotion,
+                        prev::WorldState)
+    return prev
+end
+
+function resolve_motion(model::LandoltMotion,
+                        prev::WorldState,
+                        forces::AbstractVector{LandoltShift})
+    n = length(prev.objects)
+    length(forces) === n || error("Forces length missmatch")
+
+    new_objects = Vector{LandoltC}(undef, n)
+    @inbounds for i = 1:n
+        obj = prev.objects[i]
+        shift = forces[i]
+        new_objects[i] = LandoltC(obj, shift, model.dimensions)
+    end
+    WorldState(new_objects)
+end
+
+function LandoltC(prev::LandoltC, shift::LandoltShift, dims::S2V)
+    # HACK: ignoring scene bounds for now
+    # bbox = xxx # TODO
+    # new_pos, _ =
+    #     resolve_oob(model.dimensions, prev.pos, shift.dt, bbox)
+    new_pos = prev.pos + shift.d_pos
+    new_theta = prev.theta + shift.d_theta
+    new_gap_dir = prev.gap_direction + shift.d_gap_dir
+    new_gap_width = prev.gap_width + shift.d_gap_width
+    LandoltC(new_pos, new_theta, prev.height, prev.width, new_gap_dir,
+             new_gap_width, prev.thickness)
+end
+
+# function resolve_oob(dimensions::S2V,
+#                      pos::S2V,
+#                      vel::S2V,
+#                      radius::Float64)
+#     new_pos = (x, y) = pos + vel
+#     if abs(x) > 0.5 * dimensions[1] - radius
+#         vel = vel .* S2V(-1., 1)
+#         new_pos = pos + vel
+#     elseif abs(y) > 0.5 * dimensions[2] - radius
+#         vel = vel .* S2V(1, -1)
+#         new_pos = pos + vel
+#     end
+#     new_pos, vel
+# end

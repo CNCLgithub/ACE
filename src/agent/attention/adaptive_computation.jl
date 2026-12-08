@@ -115,7 +115,7 @@ end
 function step_module!(att::MentalModule{AdaptiveComputation},
                       t::Int,
                       vis::MentalModule{PFPerception},
-                      planning::MentalModule{TargetDesignation})
+                      planning::MentalModule{<:PlanningProtocol})
     update_task_relevance!(att)
     attend!(att, vis, planning)
     update_expectation!(planning)
@@ -125,7 +125,7 @@ end
 
 function attend!(att::MentalModule{AdaptiveComputation},
                  perception::MentalModule{PFPerception},
-                 planning::MentalModule{TargetDesignation})
+                 planning::MentalModule{<:PlanningProtocol})
 
     _, vstate = mparse(perception)
     protocol, aux = mparse(att)

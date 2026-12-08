@@ -24,7 +24,9 @@ mutable struct PFChain
     particles::Gen.ParticleFilterState
 end
 
-function PFChain(p::PFProtocol, model, args::Tuple,
+function PFChain(p::PFProtocol,
+                 model::GenerativeFunction,
+                 args::Tuple,
                  constraints::ChoiceMap)
     particles =
         Gen.initialize_particle_filter(model,

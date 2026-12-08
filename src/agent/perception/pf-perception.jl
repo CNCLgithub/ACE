@@ -14,9 +14,9 @@ mutable struct PFPerceptionState <: MentalState{PFPerception}
 end
 
 # State constructor
-PFPerceptionState(v::PFPerception) =
+PFPerceptionState(v::PFPerception, model=s_model) =
     PFPerceptionState(
-        PFChain(v.pf, s_model, v.initial_args, v.initial_constraints)
+        PFChain(v.pf, model, v.initial_args, v.initial_constraints)
     )
 
 function MentalModule(p::PFPerception)

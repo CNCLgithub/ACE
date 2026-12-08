@@ -30,25 +30,29 @@ end
 
 const MODEL_TRACE = Union{STrace, PiTrace}
 
-function latent_size(::WMPartition{T}, tr::T) where {T<:STrace}
+function latent_size(::WMPartition{T}, tr::T) where {T<:Union{STrace, LTrace}}
     state = get_last_state(tr)
     length(state.objects)
 end
 
 # REVIEW: encode shape or color?
 function get_coord(p::WMPartition{T}, tr::T, idx::Int
-                   ) where {T<:STrace}
+                   ) where {T<:Union{STrace, LTrace}}
     t, _... = get_args(tr)
     state = get_last_state(tr)
     obj = state.objects[idx]
     x, y = obj.pos
     S3V(x, y, p.time_factor * t)
 end
-function get_time_coord(tr::STrace)
+function get_time_coord(tr::Union{STrace, LTrace})
     t, _... = get_args(tr)
     return t
 end
 
 function select_prop(::WMPartition, ::MODEL_TRACE, ::Int)
+    object_ancestral_proposal
+end
+
+function select_prop(::WMPartition, ::LTrace, ::Int)
     object_ancestral_proposal
 end

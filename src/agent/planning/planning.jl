@@ -18,4 +18,5 @@
 #     MentalModule(planning, PFChain(inference, query))
 # end
 include("target_designation.jl")
+include("wagner_search.jl")
 include("visuals.jl")

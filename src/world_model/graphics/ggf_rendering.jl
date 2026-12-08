@@ -68,6 +68,62 @@ function disc_cloud(x::Float64, y::Float64, R::Float64, n_r::Int, n_a::Int)
     return pts, w
 end
 
+function graphics_state(c::LandoltC, fixation::SVector{2, Float32})
+    x, y = c.pos - fixation
+
+    hl = c.height / 2   # half long axis (local x)
+    hs = c.width / 2    # half short axis (local y)
+    cost = cos(c.theta)
+    sint = sin(c.theta)
+    bbox = rect_bbox(x, y, hl, hs, cost, sint)
+
+    pts, ws = rect_cloud(x, y, hl, hs, c.gap_width, c.gap_direction, cost, sint,
+                         c.thickness)
+    return bbox, pts, ws
+end
+
+# Axis-aligned bounding box of the full rectangle rotated by θ about (x, y).
+rect_bbox(x, y, hl, hs, cθ, sθ) =
+    (x - hl * abs(cθ) - hs * abs(sθ),
+     y - hl * abs(sθ) - hs * abs(cθ),
+     x + hl * abs(cθ) + hs * abs(sθ),
+     y + hl * abs(sθ) + hs * abs(cθ))
+
+function rect_cloud(x, y, hl, hs, gap, phi, ct, st, thickness; ds = 0.02)
+    total = 2 * (2hl + 2hs) - gap
+    n = max(8, ceil(Int, total / ds))
+    pts = Vector{S2V}(undef, n)
+    ws = fill(thickness * total / n, n)
+
+    segs = gap_segments(hl, hs, gap / 2, phi)
+
+    acc = 0.0
+    idx = 1
+    @inbounds for (a, b) in segs
+        L = hypot(b[1] - a[1], b[2] - a[2])
+        while idx <= n
+            s = (idx - 0.5) * total / n
+            s < acc + L || break
+            t = (s - acc) / L
+            px = a[1] + t * (b[1] - a[1])
+            py = a[2] + t * (b[2] - a[2])
+            pts[idx] = S2V(x + px * ct - py * st, y + px * st + py * ct)
+            idx += 1
+        end
+        acc += L
+    end
+    return pts, ws
+end
+
+function gap_segments(hl, hs, hg, phi)
+    tl = S2V(-hl,  hs); tr = S2V( hl,  hs)
+    bl = S2V(-hl, -hs); br = S2V( hl, -hs)
+    side = mod(round(Int, 2phi / pi), 4)
+    side == 0 && return ((S2V( hl, -hg), br), (br, bl), (bl, tl), (tl, tr), (tr, S2V( hl,  hg)))
+    side == 1 && return ((S2V( hg,  hs), tr), (tr, br), (br, bl), (bl, tl), (tl, S2V(-hg,  hs)))
+    side == 2 && return ((S2V(-hl,  hg), tl), (tl, tr), (tr, br), (br, bl), (bl, S2V(-hl, -hg)))
+    return ((S2V(-hg, -hs), bl), (bl, tl), (tl, tr), (tr, br), (br, S2V( hg, -hs)))
+end
 
 function acc_jet!(resp,
                   rf::ReceptiveField,
@@ -82,7 +138,7 @@ function acc_jet!(resp,
     na = length(atoms)
     for p = eachindex(cloud)
         y = cloud[p]
-        !rf_contains(rf, y) || continue
+        rf_contains(rf, y) || continue
         w = weights[p]
         for i = 1:na
             resp[i] += w * gabor(atoms[i], y)
@@ -93,8 +149,9 @@ end
 
 function rf_intersects(rf::ReceptiveField, bbox::NTuple{4, Float64})
     min_x, min_y, max_x, max_y = bbox
-    min(abs(rf.x - min_x), abs(rf.x - max_x)) < rf.r &&
-        min(abs(rf.y - min_y), abs(rf.y - max_y)) < rf.r
+    hypot(rf.x - clamp(rf.x, min_x, max_x), rf.y - clamp(rf.y, min_y, max_y)) < rf.r
+    # min(abs(rf.x - min_x), abs(rf.x - max_x)) < rf.r &&
+    #     min(abs(rf.y - min_y), abs(rf.y - max_y)) < rf.r
 end
 
 function rf_contains(rf::ReceptiveField, point::S2V)
@@ -174,7 +231,7 @@ Used to draw activity maps of a whole scene. Length is
 `n * n * length(scales) * length(θs)`.
 """
 function spatial_bank(scales::AbstractVector{<:Real}, θs::AbstractVector{<:Real},
-                      extent::Float64, n::Int; λ_over_σ::Float64 = 2.5)
+                      extent::Float64, n::Int; λ_over_σ::Float64 = 12.0)
     xs = range(-extent, extent, length = n)
     atoms = GGFAtom[]
     for σ in scales, θ in θs, y in xs, x in xs
@@ -193,7 +250,7 @@ Carrier wavevector for an envelope of scale `s` at orientation `t`.
 Magnitude is `2π/(los * s)` and direction is `t`, measured
 counter-clockwise from the positive x axis.
 """
-function carrier(s::Float64, t::Float64, los::Float64 = 2.5)
+function carrier(s::Float64, t::Float64, los::Float64 = 12.0)
     l = los * s
     k = 2*pi / l
     SVector(k * cos(t), k * sin(t))

@@ -162,7 +162,7 @@ function generate_tiered_receptive_fields(image_shape::Tuple{Int, Int};
     end
 
     function ring_packing(d::Float64)::Float64
-        return min(packing + packing_growth * d, packing_max)
+        return clamp(packing + packing_growth * d, 0.1, packing_max)
     end
 
     fields = ReceptiveField[]
