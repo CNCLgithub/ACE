@@ -100,11 +100,11 @@ config = (
     participant = 1,
     trial = 1,
     arena = 60,          # visual field width, degrees
-    stim_scale = 3.,    # magnification of the stimulus array (k; 1 = published geometry)
+    stim_scale = 2.75,    # magnification of the stimulus array (k; 1 = published geometry)
     ppd = 16.0,          # canvas points per degree in the snapshots
     ntarget = 1,
     particles = 15,
-    n_frames = 10,        # static search display held for this many model steps
+    n_frames = 30,        # static search display held for this many model steps
     step_hz = 12.5,
     traj = 1,            # kept for the snapshot file name
 )
@@ -314,7 +314,7 @@ function run_trial(gt_states, wm)
     time = length(gt_states)
     avg_runtime = zeros(4)
     snapshots = Vector{Drawing}(undef, time)
-    # Columns: R(fix), R(prop), gain, |prop - fix|, avg_load
+    # Columns: L(fix), L(prop), gain, |prop - fix|, avg_load
     fix_log = zeros(time, 5)
 
     for t in 1:time
@@ -341,13 +341,15 @@ function run_trial(gt_states, wm)
         fprot, fstate = mparse(fixation)
         _, astate = mparse(attention)
         if !isempty(fstate.targets)
-            sigma = fprot.sigma_fovea
             fix_x = Float64(fstate.fixation[1])
             fix_y = Float64(fstate.fixation[2])
             pro_x = Float64(fstate.proposal[1])
             pro_y = Float64(fstate.proposal[2])
-            fix_log[t, 1] = ACE.relevance_density(fstate.targets, fstate.weights, sigma, fix_x, fix_y)
-            fix_log[t, 2] = ACE.relevance_density(fstate.targets, fstate.weights, sigma, pro_x, pro_y)
+            # Weighted foveal loss in world units, the quantity the controller
+            # minimises; `band = sigma_fovea / 2` is the contour spacing the
+            # visualiser uses, so these numbers are in the same unit as the map.
+            fix_log[t, 1] = ACE.foveal_loss(fstate.targets, fstate.weights, fix_x, fix_y)
+            fix_log[t, 2] = ACE.foveal_loss(fstate.targets, fstate.weights, pro_x, pro_y)
             fix_log[t, 3] = fstate.gain
             fix_log[t, 4] = hypot(pro_x - fix_x, pro_y - fix_y)
             fix_log[t, 5] = astate.avg_load
@@ -361,7 +363,7 @@ function run_trial(gt_states, wm)
         inferred = paint_state(perception, false; ppd = ppd)
         inferred = paint_state(decision_making, inferred, false; box_size = box_size)
         inferred = paint_state(attention, inferred; canvas_dims = (arena, arena))
-        relevance = paint_state(fixation, true; ppd = ppd, canvas_dims = (arena, arena))
+        relevance = paint_state(fixation, true; ppd = ppd, canvas_dims = (arena, arena), span = 30.0, band = 3.0)
 
         snapshots[t] = hcat(
             paint_state(gt_states[t], wm, true; ppd = ppd),
@@ -439,17 +441,20 @@ save_snapshots_as_mp4(snapshots, "track_playback_$(config.traj).mp4")
 md"""
 ### Fixation trace
 
-`R(fix)` and `R(prop)` are the task-relevance density at the current fixation and
-at the fixation the optimiser proposes; their difference is the gain that
-`eta_saccade` gates. A flat `R(fix)` with a rising `R(prop)` means the optimiser
-wants to move but the gate is refusing. Two consecutive small `R(prop)` values
-mean the field itself has no competing mode, which is a relevance or perception
-problem rather than a controller problem.
+`L(fix)` and `L(prop)` are the weighted foveal loss `sum_i w_i ||t_i - f|| /
+sum_i w_i` in world units at the current fixation and at the fixation the
+optimiser proposes; their difference is the gain that `eta_saccade` gates. Both
+are the quantity the controller minimises, so they are coordinates in the same
+unit as the contours of the fourth pane. A flat `L(fix)` with a falling
+`L(prop)` means the optimiser wants to move but the gate is refusing. Two
+consecutive large `L(prop)` values mean the fixation is far, in the weighted
+sense, from every relevance support point: a relevance or perception problem
+rather than a controller problem.
 """
 
 # ╔═╡ a2f6c9d4-3e8b-4a17-b5c0-6d9f2e7b1c84
 begin
-    println("   t    t[s]   R(fix)   R(prop)     gain    |df|    load")
+    println("   t    t[s]   L(fix)   L(prop)     gain    |df|    load")
     for t in 1:size(fix_log, 1)
         @printf "%4d  %6.2f  %8.5f  %8.5f  %8.5f  %6.1f  %5.2f\n" t (t - 1) / step_hz fix_log[t, 1:5]...
     end
