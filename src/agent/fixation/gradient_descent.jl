@@ -1,45 +1,76 @@
-export FixationProtocol, GDFixation
+export FixationProtocol, GDFixation, coverage_density, log_coverage_density,
+       coverage_log_loss
 
 """
     $(TYPEDEF)
 
 Parameters for gradient optimized gaze.
 
-The controller minimises, over the fixation `f`,
+The controller maximises, over the fixation `f`, the single objective
 
-    L(f) = -Σ_i w_i * exp(-(||x_i - f|| / σ)^1.5)                     coverage
-         + ½ λ_l2  * ||f - f_prev||²                                  l2
-         + ½ λ_s   * ||f - f_prev - v_prev||²                         smoothness
+    J(f) = log p(f) - M(f) / σ²                                        (1)
+    p(f) = Σ_i w_i exp(-||x_i - f||² / (2 σ²))                         coverage
+    M(f) = ½ λ_l2 ||f - f_prev||²                                      l2
+         + ½ λ_s  ||f - f_prev - v_prev||²                             smoothness
 
-by fixed-length heavy-ball iterations from the current fixation. The coverage
-term rewards a fixation that sits on the task-relevance mass passed in by the
-attention module. The two movement terms are springs anchored at the previous
-fixation and at the previous fixation extrapolated along the last saccade; they
-dampen jumps to the coverage optimum. The committed saccade is gated on the
-improvement in the coverage term alone.
+by gradient ascent with step `σ²`,
+
+    f <- f + σ² ∇J = f + [m(f) - f] - [λ_l2 (f - f_prev)
+                                     + λ_s (f - f_prev - v_prev)],     (2)
+
+where `m(f) = Σ_i w_i K_i x_i / Σ_i w_i K_i` is the closed-form mean of the
+Gaussian mixture. The coverage step `m(f) - f` equals `σ² ∇log p` exactly, so it
+needs no learning rate: a Gaussian is the kernel for which the ascent step is
+available in closed form. Dividing `M` by `σ²` in (1) makes the motor gradient in
+(2) un-scaled, so `λ_l2` and `λ_s` are in world units per iteration.
+
+The three oculomotor behaviours follow from (2) without additional machinery.
+At a mode, `m(f) = f` and the coverage step vanishes, which is fixation. When a
+mode translates, `m(f)` trails it by `λ_l2` times the object displacement per
+iteration, which is pursuit with a lag set by the motor cost. When relevance
+moves to another object, `m(f)` jumps because the mixture mass has moved, so the
+fixation crosses the field in a few iterations, which is a saccade. The
+coverage step is a full jump toward the current mixture mean rather than a
+scaled gradient, so it does not vanish at the mode of a competing object; this
+is what lets relevance transfer between objects without a selection rule.
+
+Two properties follow from (2) and are worth keeping in view. First, with
+`f_prev` held fixed over a tick, the iteration on a single target is
+`f <- x - λ (f - f_prev)` with `λ = λ_l2 + λ_s`, stable for `λ < 2` and
+oscillating for `1 < λ < 2`. Second, the terminal position is short of the
+target by about `λ_l2 ||f - f_prev||`, so a large `λ_l2` trades a visible
+undershoot for a strong motor penalty.
+
+The committed saccade is gated on the improvement in the coverage term alone,
+`log p(f_new) - log p(f_prev)`.
 
 ---
 
 $(TYPEDFIELDS)
 """
 @kwdef struct GDFixation <: FixationProtocol
-    """Minimum improvement in the coverage loss for a proposed saccade to be
-    committed, in loss units (dimensionless relevance mass). A proposal whose
-    gain `L_cov(f_t) - L_cov(f_prop)` does not exceed this leaves the fixation
-    and `fixation_vel` unchanged, so the controller holds still. The movement
-    terms do not enter this test."""
-    eta_saccade::Float64 = 0.05
-    """Learning rate of the gradient step, in px per unit gradient. Multiplies
-    the summed gradient before the momentum buffer is updated."""
+    """Minimum improvement in the coverage term for a proposed saccade to be
+    committed, in nats (natural-log units of relevance density). A proposal
+    whose gain `log p(f_prop) - log p(f_t)` does not exceed this leaves the
+    fixation and `fixation_vel` unchanged, so the controller holds still. The
+    movement penalties do not enter this test. Since `p <= Σ w_i = 1`, gains are
+    bounded above by `-log p(f_t)`; small values (10⁻³ to 10⁻²) reject noise
+    without rejecting genuine transfers of relevance."""
+    eta_saccade::Float64 = 1.0e-3
+    """Multiplier on the coverage jump `m(f) - f` in (2). At `1` the jump is the
+    exact ascent step for the Gaussian coverage term and is left at 1 unless the
+    trajectory is deliberately slowed, which is what the movement penalties are
+    for. Values above 1 overshoot the mixture mean."""
     lr::Float64 = 1.0
-    """Heavy-ball coefficient of the momentum buffer, in [0, 1). The buffer is
-    updated as `b <- momentum * b + lr * ∇L` and subtracted from the fixation,
-    so values near 1 carry velocity across many iterations within a tick. It
-    is not a temporal term: the buffer is reset to zero at the start of each
-    call to `opt_fix!`."""
+    """Unused. Read by no code path. The heavy-ball buffer was removed when the
+    update became the closed-form ascent of (2): the coverage step is already a
+    full jump to the mixture mean, and accumulating it in a buffer overshoots
+    the mode. The temporal smoothing that momentum provided is the job of
+    `lambda_smooth`."""
     momentum::Float64 = 0.9
-    """Fixed iteration count of the descent loop. No tolerance or convergence
-    test is applied; the loop always runs to completion, and the final iterate
+    """Maximum iteration count of the ascent loop. The loop stops early when an
+    iterate moves by less than `1e-4` world units in both coordinates, so on a
+    converged mode it typically uses two or three iterations. The final iterate
     (clamped to `bounds`) is the proposal."""
     num_steps::Int64 = 100
     """Lower and upper corners of the box the fixation is clamped to after
@@ -49,30 +80,39 @@ $(TYPEDFIELDS)
     intended as a temperature on the task-relevance weights before they reach
     the coverage term."""
     tau_importance::Float64 = 1.0
-    """Width of the coverage kernel in pixels. Sets the spatial extent over
-    which each support point attracts the fixation: a target at distance
-    `σ` contributes `exp(-1) ≈ 0.37` of its weight, and beyond roughly `3σ`
-    the contribution is below `10⁻⁴`. Small values give a nearly local
-    fixation that ignores distant objects; large values let a single fixation
-    integrate the whole map."""
-    sigma_fovea::Float64 = 50.0
-    """Unused. Read by no code path; the momentum buffer uses `momentum`
-    instead. Any value here has no effect on the trajectory."""
+    """Width of the coverage kernel, in arena units (degrees in the notebooks).
+    Sets the spatial extent over which each support point attracts the fixation:
+    a target at distance `σ` contributes `exp(-1) ≈ 0.37` of its weight, and
+    beyond roughly `3σ` below `10⁻⁴`. This is also the ascent step length `σ²`
+    of (2), so it sets the speed of a saccade as well as its tolerance. Two
+    constraints set its scale: `σ` must be less than about half the arena or the
+    mixture is unimodal and every fixation lands at the array centroid, and it
+    must exceed roughly a third of the typical object spacing or a fixation
+    cannot leave the well of the object it occupies — relevance transfer is
+    bounded by `exp(-(D/σ)²/2)` against the local mode's curvature. For objects
+    spaced ~35° in a 60° arena, `σ = 16` transfers correctly and lands within
+    ~1° of the target at `λ_l2 = 1e-2`."""
+    sigma_fovea::Float64 = 16.0
+    """Unused. Read by no code path. Any value here has no effect on the
+    trajectory."""
     gamma::Float64 = 0.9
     """Weight of the penalty pulling the fixation toward the previous
-    fixation, `½ λ_l2 * ||f - f_prev||²`. With `lambda_smooth` it forms a
-    single spring: the two penalties are jointly a pull toward
-    `f_prev + λ_s/(λ_l2 + λ_s) * v_prev`, i.e. a constant-velocity
-    extrapolation with the restoring strength `λ_l2 + λ_s`."""
-    lambda_l2::Float64 = 0.0001
-    """Weight of the penalty pulling the fixation toward the previous
-    fixation extrapolated along the last saccade,
-    `½ λ_s * ||f - f_prev - v_prev||²`. Larger values make the controller
-    second-order in time: it continues the previous saccade direction unless
-    the coverage term opposes it, and it damps reversals. `v_prev` is zero
-    after a rejected saccade, in which case this term coincides with the l2
-    term."""
-    lambda_smooth::Float64 = 0.0005
+    fixation, `½ λ_l2 * ||f - f_prev||²`. With `lambda_smooth` it forms a single
+    spring of strength `λ_l2 + λ_s` anchored at
+    `f_prev + λ_s/(λ_l2 + λ_s) v_prev`. Because the spring opposes the whole
+    displacement accumulated within a tick, `λ_l2` is also the pursuit lag in
+    world units per unit of object displacement per tick, and it produces a
+    steady-state undershoot of about `λ_l2 ||f - f_prev||`. Total spring weight
+    above 1 makes the iteration oscillate and above 2 diverge."""
+    lambda_l2::Float64 = 0.01
+    """Weight of the penalty pulling the fixation toward the previous fixation
+    extrapolated along the last saccade, `½ λ_s * ||f - f_prev - v_prev||²`.
+    Larger values make the controller second-order in time: it continues the
+    previous saccade direction unless the coverage term opposes it, and it damps
+    reversals. `v_prev` is zero after a rejected saccade, in which case this term
+    coincides with the l2 term. Keep `λ_l2 + λ_s < 1` for a non-oscillatory
+    approach and below 2 for stability."""
+    lambda_smooth::Float64 = 0.001
 end
 
 """
@@ -121,18 +161,18 @@ mutable struct GDFixationState <: MentalState{GDFixation}
     Differs from `fixation` by the proposed saccade `proposal - fixation` when
     the gate accepts, and is the rejected candidate when it does not."""
     proposal::MVector{2, Float32}
-    """Loss at the current fixation
-    The coverage term alone, `-Σ w_i * exp(-(||x_i - f_t|| / σ)^1.5)`,
-    evaluated at `fixation` before iterating. Negative, since it is the
-    negative of a sum of non-negative kernels; the movement penalties are not
+    """Coverage log-loss at the current fixation, in nats.
+    `-log p(f_t)` with `p` the Gaussian mixture of (1), evaluated at `fixation`
+    before iterating. Non-negative, and zero when a single support point carries
+    the whole weight and the fixation sits on it; the movement penalties are not
     included."""
     loss::Float64
-    """Proposed gain in loss (init_loss - final_loss)
-    Coverage-term improvement of the proposal, `loss - L_cov(proposal)`, i.e.
-    the quantity compared against `eta_saccade`. Positive whenever the
-    proposal raises the coverage mass under the fixation. Because it excludes
-    the movement penalties, a proposal can carry a large positive gain while
-    the optimiser was merely coasting along `fixation_vel`."""
+    """Proposed gain in coverage log-loss (`loss - coverage at proposal`)
+    `log p(proposal) - log p(fixation)`, the quantity compared against
+    `eta_saccade`. Positive whenever the proposal raises the coverage density
+    under the fixation, and bounded above by `-log p(fixation)`. Because it
+    excludes the movement penalties, a proposal can carry a positive gain while
+    the optimiser merely continued the previous saccade."""
     gain::Float64
 end
 
@@ -168,76 +208,153 @@ end
 
 
 """
-    foveal_loss_and_grad!(grad, fixation, targets, weights) -> Float64
+    coverage_density(targets, weights, sigma, x, y) -> Float64
 
-Weighted absolute-distance loss and its gradient with respect to the fixation:
-
-    dL/df = sum_i w_i * (f - x_i) / ||x_i - f||
-
-The summand is undefined at `x_i == f`; that case is skipped, which selects one
-element of the subdifferential, so `grad` is a valid descent direction but not
-the unique gradient there. Intended for logging and for the saccade diagnostic;
-the minimiser comes from `weiszfeld_fixation`.
+`p(f) = Σ_i w_i exp(-||x_i - f||² / (2 σ²))` at `f = (x, y)`, the coverage
+term of the fixation objective. Units are the reciprocal of arena area times
+weight, so `p <= Σ w_i = 1`. Targets with `w_i <= 0` are skipped. Returns `0.0`
+when no weight is positive.
 """
-function foveal_loss_and_grad!(grad::MVector{2, Float32},
-                               fixation::SVector{2, Float32},
-                               targets::AbstractVector{S2V},
-                               weights::AbstractVector{Float64})
-    gx = 0.0
-    gy = 0.0
-    loss = 0.0
-    @inbounds for i in 1:length(targets)
+function coverage_density(targets::AbstractVector{S2V},
+                          weights::AbstractVector{Float64},
+                          sigma::Float64,
+                          x::Float64,
+                          y::Float64)
+    two_var = 2.0 * sigma * sigma
+    inv_two_var = 1.0 / two_var
+    p = 0.0
+    @inbounds for i in eachindex(targets)
         w = weights[i]
         if w <= 0
             continue
         end
-        dx = Float64(fixation[1]) - Float64(targets[i][1])
-        dy = Float64(fixation[2]) - Float64(targets[i][2])
-        d = sqrt(dx * dx + dy * dy)
-        loss += w * d
-        if d < 1.0e-12
-            continue
-        end
-        gx += w * dx / d
-        gy += w * dy / d
+        dx = Float64(targets[i][1]) - x
+        dy = Float64(targets[i][2]) - y
+        p += w * exp(-(dx * dx + dy * dy) * inv_two_var)
     end
-    grad[1] += Float32(gx)
-    grad[2] += Float32(gy)
-
-    return loss
+    return p
 end
 
-function move_loss_and_grad!(grad::MVector{2, Float32},
-                             f_curr::SVector{2, Float32},
-                             f_prev::SVector{2, Float32},
-                             v_prev::SVector{2, Float32},
-                             l2::Float32,
-                             smooth::Float32)
-    disp = f_curr - f_prev
+"""
+    log_coverage_density(targets, weights, sigma, x, y) -> Float64
 
-    # L_l2 = 0.5 * l2 * ||f - f_prev||^2
-    #     => ∇ = l2 * (f - f_prev)
-    displacement_loss =
-        0.5 * l2 * norm(disp)
+`log p(f)` at `f = (x, y)`, the coverage term of `J` in (1). Its gradient in `f`
+is `(m(f) - f) / σ²` with `m` the mixture mean, so gradient ascent on this term
+with step `σ²` is the exact step `m(f) - f` of equation (2). Returns `-Inf` when
+no kernel mass is present, which keeps the ascent step at zero there.
+"""
+function log_coverage_density(targets::AbstractVector{S2V},
+                              weights::AbstractVector{Float64},
+                              sigma::Float64,
+                              x::Float64,
+                              y::Float64)
+    p = coverage_density(targets, weights, sigma, x, y)
+    if p <= 0.0
+        return -Inf
+    end
 
-    # L_smooth = 0.5 * smooth * ||f - f_prev - v_prev||^2
-    #     => ∇ = smooth * (f - f_prev - v_prev)
-    jitter_loss =
-        0.5 * smooth * norm(disp - v_prev)
+    return log(p)
+end
 
-    loss = displacement_loss + jitter_loss
+"""
+    coverage_log_loss(targets, weights, sigma, x, y) -> Float64
 
-    dx, dy = l2 * disp + smooth * (disp - v_prev)
-    grad[1] += dx
-    grad[2] += dy
+`-log p(f)` at `f = (x, y)`: the coverage term of `J` with the sign flipped, so
+that lower is better. In nats; equal to 0 at a support point that carries the
+whole weight, and returned as `Inf` when no kernel mass is present. This is the
+quantity the saccade gate thresholds and the visualiser reports; it is
+`-log_coverage_density`.
+"""
+function coverage_log_loss(targets::AbstractVector{S2V},
+                           weights::AbstractVector{Float64},
+                           sigma::Float64,
+                           x::Float64,
+                           y::Float64)
+    return -log_coverage_density(targets, weights, sigma, x, y)
+end
 
-    return loss
+"""
+    mixture_mean(targets, weights, sigma, f) -> SVector{2, Float64}
+
+`m(f) = Σ_i w_i K_i x_i / Σ_i w_i K_i`, the mean of the mixture weights at `f`.
+Returns `f` when no weight is positive, which leaves the ascent step at zero.
+"""
+function mixture_mean(targets::AbstractVector{S2V},
+                      weights::AbstractVector{Float64},
+                      sigma::Float64,
+                      f::SVector{2, Float32})
+    two_var = 2.0 * sigma * sigma
+    inv_two_var = 1.0 / two_var
+    sw = 0.0
+    mx = 0.0
+    my = 0.0
+    @inbounds for i in eachindex(targets)
+        w = weights[i]
+        if w <= 0
+            continue
+        end
+        dx = Float64(targets[i][1]) - Float64(f[1])
+        dy = Float64(targets[i][2]) - Float64(f[2])
+        k = w * exp(-(dx * dx + dy * dy) * inv_two_var)
+        sw += k
+        mx += k * Float64(targets[i][1])
+        my += k * Float64(targets[i][2])
+    end
+
+    if sw <= 0.0
+        return SVector{2, Float64}(Float64(f[1]), Float64(f[2]))
+    end
+
+    return SVector{2, Float64}(mx / sw, my / sw)
+end
+
+"""
+    fixation_ascent_step(targets, weights, sigma, f, f_prev, v_prev, l2, smooth,
+                         lr) -> SVector{2, Float32}
+
+One iteration of equation (2): `f + σ² ∇J`, with the coverage gradient
+`m(f) - f` evaluated in closed form and the motor gradient subtracted. `lr`
+multiplies the coverage jump only and is 1 for the exact ascent step. Every
+quantity is in world units per iteration, so `l2` and `smooth` are not scaled by
+`sigma`. Returns `f` unchanged when no kernel mass is present.
+"""
+function fixation_ascent_step(targets::AbstractVector{S2V},
+                              weights::AbstractVector{Float64},
+                              sigma::Float64,
+                              f::SVector{2, Float32},
+                              f_prev::SVector{2, Float32},
+                              v_prev::SVector{2, Float32},
+                              l2::Float32,
+                              smooth::Float32,
+                              lr::Float32)
+    m = mixture_mean(targets, weights, sigma, f)
+
+    # σ² ∇log p, scaled by lr
+    gap_x = lr * (m[1] - Float64(f[1]))
+    gap_y = lr * (m[2] - Float64(f[2]))
+
+    # ∇M at the current fixation
+    disp_x = Float64(f[1]) - Float64(f_prev[1])
+    disp_y = Float64(f[2]) - Float64(f_prev[2])
+    jit_x = disp_x - Float64(v_prev[1])
+    jit_y = disp_y - Float64(v_prev[2])
+    motor_x = Float64(l2) * disp_x + Float64(smooth) * jit_x
+    motor_y = Float64(l2) * disp_y + Float64(smooth) * jit_y
+
+    return SVector{2, Float32}(Float64(f[1]) + gap_x - motor_x,
+                               Float64(f[2]) + gap_y - motor_y)
 end
 
 """
     opt_fix!(fstate, fprot, amap, weights)
 
-Performs 2D momentum gradient descent to resolve next fixation coordinates.
+Runs the ascent of equation (2) for at most `num_steps` iterations to resolve
+the next fixation, then applies the saccade gate.
+
+`f_prev` is fixed at the frame boundary for the whole loop, so the movement
+penalties measure displacement from the last committed fixation and the
+terminal offset is the steady-state undershoot `λ_l2 ||f - f_prev||`. The loop
+stops early when an iterate moves by less than `1e-4` in both coordinates.
 """
 function opt_fix!(fstate::GDFixationState,
                   fprot::GDFixation,
@@ -250,15 +367,9 @@ function opt_fix!(fstate::GDFixationState,
     f_prev = f_curr = SVector{2, Float32}(fstate.fixation)
     v_prev = SVector{2, Float32}(fstate.fixation_vel)
 
-    # Gaze gradients (dx, dy)
-    gaze_grad = MVector{2, Float32}(0.0f0, 0.0f0)
-    momentum_buf = MVector{2, Float32}(0.0f0, 0.0f0)
-
     # casting optimization parameters
-    # TODO: remove? 
-    sigma_f = Float32(fprot.sigma_fovea)
+    sigma_f = Float64(fprot.sigma_fovea)
     lr = Float32(fprot.lr)
-    mom = Float32(fprot.momentum)
     l2 = Float32(fprot.lambda_l2)
     smooth = Float32(fprot.lambda_smooth)
 
@@ -266,27 +377,25 @@ function opt_fix!(fstate::GDFixationState,
     min_b = SVector{2, Float32}(fprot.bounds[1][1], fprot.bounds[1][2])
     max_b = SVector{2, Float32}(fprot.bounds[2][1], fprot.bounds[2][2])
 
-    # Initial loss at f_t (assumes 0 motor loss)
-    init_cov_loss = cur_cov_loss =
-        foveal_loss_and_grad!(gaze_grad, f_prev, amap, weights)
+    # Coverage log-loss at f_t, with the motor penalties zero by construction
+    init_cov_loss = coverage_log_loss(amap, weights, sigma_f,
+                                      Float64(f_prev[1]), Float64(f_prev[2]))
 
-    # Momentum gradient descent
+    # Closed-form gradient ascent
     for _ in 1:fprot.num_steps
-        # Loss and gradients
-        fill!(gaze_grad, 0f0)
-        cur_cov_loss = foveal_loss_and_grad!(gaze_grad, f_curr, amap, weights)
-        cur_mov_loss =
-            move_loss_and_grad!(gaze_grad, f_curr, f_prev, v_prev, l2, smooth)
-        cur_loss = cur_cov_loss + cur_mov_loss
-        
-        # Momentum
-        momentum_buf = mom * momentum_buf + lr * gaze_grad
-        f_curr = clamp.(f_curr - momentum_buf, min_b, max_b)
+        f_next = fixation_ascent_step(amap, weights, sigma_f,
+                                      f_curr, f_prev, v_prev, l2, smooth, lr)
+        f_next = clamp.(f_next, min_b, max_b)
+        if abs(f_next[1] - f_curr[1]) < 1.0f-4 && abs(f_next[2] - f_curr[2]) < 1.0f-4
+            f_curr = f_next
+            break
+        end
+        f_curr = f_next
     end
 
-    # Loss at the state that would actually be committed. `final_loss` from the
-    # loop lags one update behind `f_curr`.
-    cur_cov_loss = foveal_loss_and_grad!(gaze_grad, f_curr, amap, weights)
+    # Coverage log-loss at the state that would actually be committed.
+    cur_cov_loss = coverage_log_loss(amap, weights, sigma_f,
+                                     Float64(f_curr[1]), Float64(f_curr[2]))
 
     # Evaluate saccade gain threshold
     gain = init_cov_loss - cur_cov_loss

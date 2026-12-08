@@ -212,7 +212,7 @@ begin
         LandoltMotion(; 
                     dimensions = S2V(Float64(config.arena), 
                                        Float64(config.arena)),
-                    d_pos = 0.05,
+                    d_pos = 0.5,
                     d_theta = 0.1,
                     d_gap_dir = 0.1,
                     d_gap_width = 0.1)
@@ -222,7 +222,7 @@ begin
                           alpha=1.05,
                           ecc_scale_ratio = .075,
                           fovea_ratio = .10,
-                            rf_floor_ratio   = 0.02,
+                            rf_floor_ratio   = 0.01,
                           packing = 1.5,
                           packing_growth = -0.001
                          )
@@ -275,18 +275,21 @@ function init_model()
     
     arena = config.arena
     fixation = MentalModule(GDFixation(;
-        eta_saccade = 1E-6,
+        # Gain threshold in nats of coverage log-density, not loss units: the
+        # coverage term is now `-log p`, so a gain of 1E-3 corresponds to a
+        # 0.1% increase in the relevance density under the fixation.
+        eta_saccade = 1E-3,
         lr = 1.0,
-        momentum = 0.9,
-        num_steps = 100,
+        num_steps = 20,
         # Both in degrees, like the scene. The defaults (bounds ±400,
-        # sigma_fovea 125) are pixel-scale and make the field and the fovea
-        # ~7x the arena.
+        # sigma_fovea 16) are pixel-scale in the bounds; `sigma_fovea` is the
+        # kernel width of the coverage density and also the ascent step, so it
+        # must exceed about a third of the object spacing for relevance to
+        # transfer between objects (spacing ~35 deg here).
         bounds = (S2V(-arena / 2, -arena / 2), S2V(arena / 2, arena / 2)),
         sigma_fovea = 8.0,
-        gamma = 0.9,
-        lambda_l2 = 0.0001,
-        lambda_smooth = 0.0005,
+        lambda_l2 = 0.01,
+        lambda_smooth = 0.001,
     ))
 
 
@@ -345,11 +348,14 @@ function run_trial(gt_states, wm)
             fix_y = Float64(fstate.fixation[2])
             pro_x = Float64(fstate.proposal[1])
             pro_y = Float64(fstate.proposal[2])
-            # Weighted foveal loss in world units, the quantity the controller
-            # minimises; `band = sigma_fovea / 2` is the contour spacing the
-            # visualiser uses, so these numbers are in the same unit as the map.
-            fix_log[t, 1] = ACE.foveal_loss(fstate.targets, fstate.weights, fix_x, fix_y)
-            fix_log[t, 2] = ACE.foveal_loss(fstate.targets, fstate.weights, pro_x, pro_y)
+            # Coverage log-density (nats), the position-dependent term of the
+            # controller's objective and the quantity the visualiser shades.
+            # Higher is better; the visualiser reports its negation.
+            sigma_f = Float64(fprot.sigma_fovea)
+            fix_log[t, 1] = ACE.log_coverage_density(fstate.targets, fstate.weights,
+                                                     sigma_f, fix_x, fix_y)
+            fix_log[t, 2] = ACE.log_coverage_density(fstate.targets, fstate.weights,
+                                                     sigma_f, pro_x, pro_y)
             fix_log[t, 3] = fstate.gain
             fix_log[t, 4] = hypot(pro_x - fix_x, pro_y - fix_y)
             fix_log[t, 5] = astate.avg_load
@@ -363,7 +369,7 @@ function run_trial(gt_states, wm)
         inferred = paint_state(perception, false; ppd = ppd)
         inferred = paint_state(decision_making, inferred, false; box_size = box_size)
         inferred = paint_state(attention, inferred; canvas_dims = (arena, arena))
-        relevance = paint_state(fixation, true; ppd = ppd, canvas_dims = (arena, arena), span = 30.0, band = 3.0)
+        relevance = paint_state(fixation, true; ppd = ppd, canvas_dims = (arena, arena))
 
         snapshots[t] = hcat(
             paint_state(gt_states[t], wm, true; ppd = ppd),

@@ -34,8 +34,8 @@ end
 @gen (static) function landolt_c_prior(position::S2V)
     
     # position and orientation
-    pos_x ~ normal(position[1], 5.0)
-    pos_y ~ normal(position[2], 5.0)
+    pos_x ~ normal(position[1], 1.0)
+    pos_y ~ normal(position[2], 1.0)
     pos = S2V(pos_x, pos_y)
     
     # orientation: every pi/2

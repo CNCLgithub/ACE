@@ -1,92 +1,66 @@
-export paint_state, foveal_loss, relevance_grid
+export paint_state, coverage_density, relevance_grid
 
 ################################################################################
 # Fixation-terrain visualisation
 #
-# The fixation controller minimises the weighted foveal loss
+# The fixation controller maximises the coverage term
 #
-#     L(f) = sum_i w_i ||x_i - f|| / sum_i w_i
+#     p(f) = sum_i w_i exp(-||x_i - f||^2 / (2 sigma^2))
 #
 # over gaze position f, where x_i are the task-relevance support points and w_i
-# their masses (`attention_map`). There is no kernel width: the objective is the
-# weighted geometric median of the support points, and L is a length in world
-# units. The functions below render L quantised into bands of `band` world
-# units, together with the current fixation and the candidate the optimiser
-# proposes, so that a fixation which fails to move can be attributed either to
-# the shape of L (a perceptual or relevance defect) or to the controller's gate.
+# their masses (`attention_map`), and `sigma` is `GDFixation.sigma_fovea`. This
+# is the term of the controller's objective that depends on position, and the
+# ascent `f <- f + (m(f) - f)` moves the fixation toward the mixture mean, so the
+# same function that is drawn here is the one the optimiser climbs. The motor
+# penalties are omitted because they are state-dependent (they reference
+# `f_prev` and `v_prev`) and are not part of the landscape.
 #
-# Brightness is absolute and monotone in L: a cell at L = 0 is white, at
-# L = 2 band it is a mid tone, and it darkens towards black as L grows, without
-# ever being clipped to black. The compression is `exp(-L / (2 band))`, the
-# exponential that the earlier `exp(-L / span)` display used, but with the scale
-# in world units instead of the arena diagonal, so brightness is comparable
-# across frames and tracks the contour spacing. `sigma_fovea` sets the band
-# spacing (default `band = sigma_fovea / 2`); it does not enter the objective.
+# The functions below render `p` normalised by its maximum over the pane:
+# `p / p_max` is 1 at the brightest support point and falls toward 0, so
+# brightness is comparable between frames and does not depend on the number of
+# targets. White hairlines mark the half-maximum and the 5% contours.
 ################################################################################
 
 """
-    foveal_loss(targets, weights, x, y) -> Float64
+    relevance_grid(targets, weights, sigma, bounds; n = 48)
+        -> (Matrix{Float64}, Float64)
 
-`sum_i w_i ||x_i - (x, y)|| / sum_i w_i`, the objective of
-`foveal_loss_and_grad!` normalised by the total weight. Units are world units,
-so the value is a distance in degrees. Returns `NaN` when no weight is positive.
-"""
-function foveal_loss(targets::AbstractVector{S2V},
-                     weights::AbstractVector{Float64},
-                     x::Float64,
-                     y::Float64)
-    loss = 0.0
-    wsum = 0.0
-    @inbounds for i in eachindex(targets)
-        w = weights[i]
-        w <= 0 && continue
-        dx = Float64(targets[i][1]) - x
-        dy = Float64(targets[i][2]) - y
-        loss += w * sqrt(dx * dx + dy * dy)
-        wsum += w
-    end
-    return wsum > 0 ? loss / wsum : NaN
-end
-
-"""
-    default_band(prot) -> Float64
-
-Contour spacing in world units. Half the fovea width, so that the ring drawn by
-`paint_fixation_overlay!` is the contour at `2 band`.
-"""
-function default_band(prot::GDFixation)
-    s = Float64(prot.sigma_fovea)
-    return s > 0 ? 0.5 * s : 4.0
-end
-
-"""
-    relevance_grid(targets, weights, bounds, band; n = 48) -> Matrix{Float64}
-
-Sample `foveal_loss` on an `n x n` lattice over `bounds = (x0, y0, x1, y1)` and
-return `L / band`, unclipped. Entry `[i, j]` corresponds to the cell centre
-`(x0 + (i - 0.5) dx, y0 + (j - 0.5) dy)`. Cells with no positive weight are
-`NaN`. The table is not rescaled, so values are comparable across frames.
+Sample `p` on an `n x n` lattice over `bounds = (x0, y0, x1, y1)` and return the
+table `p / p_max`, together with `p_max`. Entry `[i, j]` corresponds to the cell
+centre `(x0 + (i - 0.5) dx, y0 + (j - 0.5) dy)`. Cells with no positive weight
+are `NaN`; when no cell has positive weight the table is all `NaN` and `p_max`
+is `NaN`.
 """
 function relevance_grid(targets::AbstractVector{S2V},
                         weights::AbstractVector{Float64},
-                        bounds::Tuple{Float64, Float64, Float64, Float64},
-                        band::Float64;
+                        sigma::Float64,
+                        bounds::Tuple{Float64, Float64, Float64, Float64};
                         n::Int = 48)
     x0, y0, x1, y1 = bounds
     cw = (x1 - x0) / n
     ch = (y1 - y0) / n
-    b = max(band, eps(Float64))
     table = fill(NaN, n, n)
+    pmax = 0.0
     @inbounds for j in 1:n
         yc = y0 + (j - 0.5) * ch
         for i in 1:n
             xc = x0 + (i - 0.5) * cw
-            l = foveal_loss(targets, weights, xc, yc)
-            isnan(l) && continue
-            table[i, j] = l / b
+            p = coverage_density(targets, weights, sigma, xc, yc)
+            if p > 0.0
+                table[i, j] = p
+                pmax = max(pmax, p)
+            end
         end
     end
-    return table
+
+    if pmax > 0.0
+        @inbounds for k in eachindex(table)
+            isnan(table[k]) && continue
+            table[k] /= pmax
+        end
+    end
+
+    return table, pmax
 end
 
 "Colour ramp: black -> indigo -> magenta -> orange -> pale yellow."
@@ -113,22 +87,17 @@ function heat_color(value::Float64)
 end
 
 """
-    paint_relevance_map!(drawing, prot, state; grid=48, band=NaN, span=NaN)
+    paint_relevance_map!(drawing, prot, state; grid=48)
 
-Fill the pane with `foveal_loss` sampled on a `grid x grid` lattice, shaded by
-`exp(-L / span)`: white near the support points, dark at the pane edges, never
-clipped. `span` defaults to the half-diagonal of the bounds, the compression the
-original exponential display used; smaller values darken the pane faster. Cells of `NaN` (no positive weight) are left
-unpainted. White hairlines mark the contours `L = band` and `L = 2 band` only.
-`band` defaults to `default_band(prot)`; it sets the contour spacing and not the
-shading.
+Fill the pane with `p` sampled on a `grid x grid` lattice, shaded by
+`p / p_max`: brightest at the support point of largest mass, dark away from the
+targets, never clipped. Cells of `NaN` (no positive weight) are left unpainted.
+White hairlines mark the half-maximum and the 5% contours of `p`.
 """
 function paint_relevance_map!(drawing,
                               prot::GDFixation,
                               state::GDFixationState;
-                              grid::Int = 48,
-                              band::Float64 = NaN,
-                              span::Float64 = NaN)
+                              grid::Int = 48)
     isempty(state.targets) && return nothing
 
     x0 = Float64(prot.bounds[1][1])
@@ -136,19 +105,19 @@ function paint_relevance_map!(drawing,
     x1 = Float64(prot.bounds[2][1])
     y1 = Float64(prot.bounds[2][2])
 
-    b = isnan(band) ? default_band(prot) : band
-    table = relevance_grid(state.targets, state.weights,
-                           (x0, y0, x1, y1), b; n = grid)
+    sigma = Float64(prot.sigma_fovea)
+    table, pmax = relevance_grid(state.targets, state.weights, sigma,
+                                 (x0, y0, x1, y1); n = grid)
+    (isnan(pmax) || pmax <= 0.0) && return nothing
+
     cw = (x1 - x0) / grid
     ch = (y1 - y0) / grid
-    # Shading scale, in world units. Default: half-diagonal of the bounds.
-    sp = isnan(span) ? 0.5 * hypot(x1 - x0, y1 - y0) : span
 
     for j in 1:grid
         for i in 1:grid
             value = table[i, j]
             isnan(value) && continue
-            r, g, bl = heat_color(exp(-value * b / sp))
+            r, g, bl = heat_color(value)
             cx = x0 + (i - 0.5) * cw
             cy = y0 + (j - 0.5) * ch
             @layer begin
@@ -160,33 +129,30 @@ function paint_relevance_map!(drawing,
         end
     end
 
-    # Contours: cell edges where the band index changes, restricted to the two
-    # levels `L = band` and `L = 2 band` so the pane does not fill with rings.
+    # Contours: cell edges where a level is crossed, restricted to the
+    # half-maximum and the 5% level so the pane carries two hairlines rather
+    # than one ring per grid step.
     @layer begin
-        setopacity(0.45)
+        setopacity(0.40)
         sethue(1.0, 1.0, 1.0)
         setline(0.006 * min(x1 - x0, y1 - y0))
-        for i in 1:(grid - 1)
-            for j in 1:grid
-                a = table[i, j]
-                c = table[i + 1, j]
-                (isnan(a) || isnan(c)) && continue
-                min(floor(a), 2.0) == min(floor(c), 2.0) && continue
-                xl = x0 + i * cw
-                Luxor.line(Luxor.Point(xl, -(y0 + (j - 1) * ch)),
-                           Luxor.Point(xl, -(y0 + j * ch)), :stroke)
-            end
+        for level in (0.5, 0.05), i in 1:(grid - 1), j in 1:grid
+            a = table[i, j]
+            c = table[i + 1, j]
+            (isnan(a) || isnan(c)) && continue
+            ((a - level) * (c - level) > 0) && continue
+            xl = x0 + i * cw
+            Luxor.line(Luxor.Point(xl, -(y0 + (j - 1) * ch)),
+                       Luxor.Point(xl, -(y0 + j * ch)), :stroke)
         end
-        for j in 1:(grid - 1)
-            for i in 1:grid
-                a = table[i, j]
-                c = table[i, j + 1]
-                (isnan(a) || isnan(c)) && continue
-                min(floor(a), 2.0) == min(floor(c), 2.0) && continue
-                yl = y0 + j * ch
-                Luxor.line(Luxor.Point(x0 + (i - 1) * cw, -yl),
-                           Luxor.Point(x0 + i * cw, -yl), :stroke)
-            end
+        for level in (0.5, 0.05), j in 1:(grid - 1), i in 1:grid
+            a = table[i, j]
+            c = table[i, j + 1]
+            (isnan(a) || isnan(c)) && continue
+            ((a - level) * (c - level) > 0) && continue
+            yl = y0 + j * ch
+            Luxor.line(Luxor.Point(x0 + (i - 1) * cw, -yl),
+                       Luxor.Point(x0 + i * cw, -yl), :stroke)
         end
     end
     return nothing
@@ -197,10 +163,11 @@ end
 
 Draw the current fixation (white cross), the proposal (magenta circle), the
 task-relevance support points (grey, radius proportional to weight), a green
-arrow along the descent direction `-grad L(fix)` one band long, and a text block
-with `L` at both positions in degrees plus the gain and the saccade threshold. The
-fixation is a filled white cross over a dark disc, drawn after the field so that
-it cannot be confused with the shading.
+arrow along the ascent direction `m(f) - f` at the current fixation scaled to
+`sigma` world units, and a text block with the coverage log-loss at both
+positions in nats plus the gain and the saccade threshold. The fixation is a
+filled white cross over a dark disc, drawn after the field so that it cannot be
+confused with the shading.
 """
 function paint_fixation_overlay!(drawing,
                                  prot::GDFixation,
@@ -211,10 +178,10 @@ function paint_fixation_overlay!(drawing,
     fix_y = Float64(state.fixation[2])
     pro_x = Float64(state.proposal[1])
     pro_y = Float64(state.proposal[2])
+    sigma = Float64(prot.sigma_fovea)
 
-    l_fix = foveal_loss(state.targets, state.weights, fix_x, fix_y)
-    l_pro = foveal_loss(state.targets, state.weights, pro_x, pro_y)
-    band = default_band(prot)
+    l_fix = coverage_log_loss(state.targets, state.weights, sigma, fix_x, fix_y)
+    l_pro = coverage_log_loss(state.targets, state.weights, sigma, pro_x, pro_y)
 
     # Pane decorations are sized as fractions of the field extent: the drawing
     # is in world units, so fixed point sizes do not survive a change of scale.
@@ -251,7 +218,7 @@ function paint_fixation_overlay!(drawing,
 
     # Current fixation: a filled crosshair over a dark disc, so that it stays
     # legible both on the bright part of the field and on the dark rim, plus the
-    # ring at `2 band` (the outer contour).
+    # half-maximum contour is already drawn by the field.
     @layer begin
         setopacity(0.55)
         sethue(0.0, 0.0, 0.0)
@@ -263,25 +230,26 @@ function paint_fixation_overlay!(drawing,
         Luxor.box(Luxor.Point(fix_x, -fix_y), 2 * arm, thi, :fill)
         Luxor.box(Luxor.Point(fix_x, -fix_y), thi, 2 * arm, :fill)
         setline(0.010 * ref)
-        Luxor.circle(Luxor.Point(fix_x, -fix_y), 2.0 * band, :stroke)
+        Luxor.circle(Luxor.Point(fix_x, -fix_y), sigma, :stroke)
     end
 
-    # Descent direction of the coverage term alone, one band long. It shows the
-    # direction the fixation would take without the motion penalties and the
-    # clamp, so a proposal that does not move is separable from a flat field.
+    # Ascent direction of the coverage term alone, one `sigma` long. This is the
+    # first step of the optimiser with the motor penalties removed, so a proposal
+    # that does not move is separable from a flat field.
     @layer begin
-        grad = MVector{2, Float32}(0.0f0, 0.0f0)
-        foveal_loss_and_grad!(grad, SVector{2, Float32}(fix_x, fix_y),
-                              state.targets, state.weights)
-        nrm = sqrt(Float64(grad[1])^2 + Float64(grad[2])^2)
+        m = mixture_mean(state.targets, state.weights, sigma,
+                         SVector{2, Float32}(fix_x, fix_y))
+        dx = m[1] - fix_x
+        dy = m[2] - fix_y
+        nrm = hypot(dx, dy)
         if nrm > 1.0e-6
-            ux = -Float64(grad[1]) / nrm
-            uy = -Float64(grad[2]) / nrm
+            ux = dx / nrm
+            uy = dy / nrm
             setopacity(1.0)
             sethue(0.30, 1.0, 0.40)
             setline(0.018 * ref)
             Luxor.line(Luxor.Point(fix_x, -fix_y),
-                       Luxor.Point(fix_x + ux * band, -(fix_y + uy * band)), :stroke)
+                       Luxor.Point(fix_x + ux * sigma, -(fix_y + uy * sigma)), :stroke)
         end
     end
 
@@ -295,9 +263,9 @@ function paint_fixation_overlay!(drawing,
         lx = x0 + 0.10 * ref
         ly = -y1 + 0.08 * ref
         dy = 0.06 * ref
-        text(@sprintf("L(fix)  %6.3f deg", l_fix),
+        text(@sprintf("L(fix)  %6.3f nats", l_fix),
              Luxor.Point(lx, ly), halign = :left, valign = :top)
-        text(@sprintf("L(prop) %6.3f deg", l_pro),
+        text(@sprintf("L(prop) %6.3f nats", l_pro),
              Luxor.Point(lx, ly + dy), halign = :left, valign = :top)
         text(@sprintf("gain %6.3f", state.gain),
              Luxor.Point(lx, ly + 2dy), halign = :left, valign = :top)
@@ -308,20 +276,19 @@ end
 """
     paint_state(f::MentalModule{<:GDFixation}, ret_finish=true; kwargs...)
 
-Pane showing the weighted foveal loss the fixation controller minimises, in
-bands of `band` world units (white = 0, black = 2 band). White cross: current
-fixation. Magenta ring: the fixation the optimiser would commit to. White circle
-of radius `2 band`: the second contour. Green arrow: descent direction of the
-coverage term at the current fixation, one band long. Grey rings: relevance
-support points, radius proportional to mass.
+Pane showing the coverage density `p` the fixation controller ascends,
+normalised by its maximum over the pane: white at the support point of largest
+mass, black away from the targets. White cross: current fixation. Magenta ring:
+the fixation the optimiser would commit to. White circle of radius `sigma`: the
+kernel width. Green arrow: ascent direction `m(f) - f` at the current fixation,
+one `sigma` long. Grey rings: relevance support points, radius proportional to
+mass.
 """
 function paint_state(f::MentalModule{<:GDFixation},
                      ret_finish::Bool = true;
                      canvas_dims::Union{Nothing, Tuple{Vararg{Real, 2}}} = nothing,
                      back_color::String = "black",
                      grid::Int = 48,
-                     band::Float64 = NaN,
-                     span::Float64 = NaN,
                      ppd::Float64 = 1.0)
     prot, state = mparse(f)
     # The pane defaults to the extent of `prot.bounds`, the same coordinates the
@@ -330,8 +297,7 @@ function paint_state(f::MentalModule{<:GDFixation},
     # bounds are not pixel-sized.
     dims = canvas_dims === nothing ? pane_extent(prot.bounds) : canvas_dims
     drawing = init_viz!(dims[1], dims[2], back_color; ppd = ppd)
-    paint_relevance_map!(drawing, prot, state;
-                         grid = grid, band = band, span = span)
+    paint_relevance_map!(drawing, prot, state; grid = grid)
     paint_fixation_overlay!(drawing, prot, state)
     ret_finish && finish()
     return drawing
