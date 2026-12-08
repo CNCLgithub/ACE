@@ -176,6 +176,7 @@ begin
                 push!(objs, ACE.LandoltC(S2V(k * it.x, k * it.y), 0.0,
                                          k * RECT_LONG, k * RECT_SHORT,
                                          gw, SIDE_DIR[2], k * RECT_THICK))
+                println("Target at index: $(length(objs))")
             else
                 theta = isodd(it.slot) ? pi / 4 : 3pi / 4
                 push!(objs, ACE.LandoltC(S2V(k * it.x, k * it.y), theta,
@@ -208,14 +209,25 @@ trajectory). The graphics model is unchanged from `fixation.jl`.
 
 # ╔═╡ a3f563da-6435-4148-b76f-add056cd4074
 begin
+    # `k` is a similarity on the published geometry: the prior standard
+    # deviation, edges, stroke and gap sizes all scale with the display.
+    # Without it the prior cannot cover the rendered stimuli and every
+    # particle settles on the largest permitted shape.
+    k = Float64(config.stim_scale)
     motion = 
         LandoltMotion(; 
                     dimensions = S2V(Float64(config.arena), 
                                        Float64(config.arena)),
+                    pos_sd = k * 1.0,
+                    rect_long = k * RECT_LONG,
+                    rect_short = k * RECT_SHORT,
+                    thickness = k * RECT_THICK,
+                    gap_small = k * GAP_DIFF,
+                    gap_large = k * GAP_EASY,
                     d_pos = 0.5,
                     d_theta = 0.1,
                     d_gap_dir = 0.1,
-                    d_gap_width = 0.1)
+                    d_gap_width = k * 0.1)
     
     graphics = RFGraphics((config.arena, config.arena), S2V32(0, 0), gt_states[1];
                           noise_scale = 1.00,
@@ -265,7 +277,7 @@ function init_model()
         base_steps = 9,
         buffer_size = 1000,
         nns = 20,
-        itemp = 1.0,
+        itemp = 0.5,
         load = 20,
         load_m = 10.0,
         load_x0 = -50.0,
@@ -363,8 +375,9 @@ function run_trial(gt_states, wm)
 
         ppd = config.ppd
         arena = config.arena
-        # One target box is a little larger than a stimulus (0.69 deg long).
-        box_size = 1.2
+        # One target box is a little larger than a stimulus (0.69 deg long at
+        # k = 1), so it scales with the display like everything else.
+        box_size = 1.2 * config.stim_scale
 
         inferred = paint_state(perception, false; ppd = ppd)
         inferred = paint_state(decision_making, inferred, false; box_size = box_size)

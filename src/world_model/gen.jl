@@ -31,11 +31,11 @@ end
     return states
 end
 
-@gen (static) function landolt_c_prior(position::S2V)
+@gen (static) function landolt_c_prior(position::S2V, m::LandoltMotion)
     
     # position and orientation
-    pos_x ~ normal(position[1], 1.0)
-    pos_y ~ normal(position[2], 1.0)
+    pos_x ~ normal(position[1], m.pos_sd)
+    pos_y ~ normal(position[2], m.pos_sd)
     pos = S2V(pos_x, pos_y)
     
     # orientation: every pi/2
@@ -45,18 +45,18 @@ end
     # gap parameters
     # gap : [true: small, false: big]
     small_gap ~ bernoulli(0.5)
-    gap_width = small_gap ? 0.05 : 0.08
+    gap_width = small_gap ? m.gap_small : m.gap_large
     # Which long end? 
     gap_dir ~ bernoulli(0.5)
     gap_dir_radians = gap_dir ? 0.0 : Float64(pi)
 
     c::LandoltC = LandoltC(pos,
                            theta,
-                           0.69, # height,
-                           0.25, # width
+                           m.rect_long, # height
+                           m.rect_short, # width
                            gap_width,
                            gap_dir_radians,
-                           0.03  # thickness
+                           m.thickness
                            )
     return c
 end
@@ -93,8 +93,10 @@ end
                                      positions::Vector{S2V},
                                      wm::WorldModel)
     
-    # "fills in" details for each object
-    objects ~ Map(landolt_c_prior)(positions)
+    # "fills in" details for each object; the geometry is shared by all of
+    # them, so broadcast the motion model as the second argument of the map
+    geoms = Fill(wm.motion, length(positions))
+    objects ~ Map(landolt_c_prior)(positions, geoms)
     istate = WorldState(objects)
 
     states ~ Unfold(landolt_time_kernel)(t, istate, wm)

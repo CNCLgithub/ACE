@@ -72,6 +72,22 @@ end
     d_gap_dir::Float64 = 1.0
     "Gap size jitter"
     d_gap_width::Float64 = 0.1
+    # Nominal stimulus geometry, in the same units as `dimensions`. The
+    # generative model must use the same numbers as the rendered display,
+    # otherwise its prior cannot cover the stimuli; lengths are expressed per
+    # unit of `stim_scale` and multiplied by `k` at construction.
+    "Position prior standard deviation"
+    pos_sd::Float64 = 1.0
+    "Long edge"
+    rect_long::Float64 = 0.69
+    "Short edge"
+    rect_short::Float64 = 0.23
+    "Stroke thickness"
+    thickness::Float64 = 0.03
+    "Small gap width"
+    gap_small::Float64 = 0.05
+    "Large gap width"
+    gap_large::Float64 = 0.08
 end
 
 struct LandoltShift
