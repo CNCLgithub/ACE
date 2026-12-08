@@ -184,6 +184,17 @@ end
 """
     $(TYPEDSIGNATURES)
 
+Radius of the circle about `obj.pos` that contains the object's footprint: the
+radius itself for a [`Disc`](@ref), the circumscribed radius
+`hypot(height/2, width/2)` for a [`LandoltC`](@ref). Used where a pane needs a
+rotation-invariant extent rather than the object's exact outline.
+"""
+object_extent(d::Disc) = d.radius
+object_extent(c::LandoltC) = hypot(c.height / 2, c.width / 2)
+
+"""
+    $(TYPEDSIGNATURES)
+
 Paints one disc per receptive field. A field is **lit** (white) when some object
 disc intersects it, and left black otherwise. No forward model is evaluated and
 no jet is read: the pane answers one question, whether an object is present in
@@ -196,7 +207,8 @@ coordinates, like `paint_state(ws::WorldState, wm::WorldModel)` and like the
 relevance map, so the panes share one origin.
 
 A field is lit when the distance between its centre and an object centre is less
-than `rf.r + obj.radius`, that is, when the two discs overlap. Set
+than `rf.r + object_extent(obj)`, the sum of the field radius and the object's
+bounding radius about its centre, that is, when the two footprints overlap. Set
 `criterion = :centre` to light only those fields whose disc contains the object
 centre, `d < rf.r`, which is stricter and marks roughly one field per object.
 
@@ -233,7 +245,7 @@ function paint_receptive_fields!(graphics::RFGraphics;
         for obj in scene_objects
             d = hypot(Float64(obj.pos[1]) - cx, Float64(obj.pos[2]) - cy)
             if criterion === :overlap
-                lit = d < r + Float64(obj.radius)
+                lit = d < r + Float64(object_extent(obj))
             elseif criterion === :centre
                 lit = d < r
             else
