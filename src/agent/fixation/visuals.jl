@@ -36,7 +36,7 @@ function relevance_density(targets::AbstractVector{S2V},
         dy = Float64(targets[i][2]) - y
         loss += w * sqrt(dx * dx + dy * dy)
     end
-    return exp(-loss/50)
+    return exp(-loss/span)
 end
 
 """

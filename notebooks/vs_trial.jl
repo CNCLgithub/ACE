@@ -100,6 +100,7 @@ config = (
     participant = 1,
     trial = 1,
     arena = 60,          # visual field width, degrees
+    stim_scale = 3.,    # magnification of the stimulus array (k; 1 = published geometry)
     ppd = 16.0,          # canvas points per degree in the snapshots
     ntarget = 1,
     particles = 15,
@@ -162,19 +163,24 @@ begin
         (gap_easy = r[23], gap_difficult = r[24], items = items)
     end
 
-    function build_scene(t)
+    # `k` magnifies the stimulus array in world units. It is a similarity, so
+    # the published geometry is recovered by dividing human gaze in degrees by
+    # `k`; `k = 1` reproduces the table as published.
+    function build_scene(t; k::Float64 = 1.0)
         objs = Object[]
         for it in t.items
             if it.role in (:easy_target, :difficult_target)
                 easy = it.role === :easy_target
                 side = easy ? t.gap_easy : t.gap_difficult
-                gw = easy ? GAP_EASY : GAP_DIFF
-                push!(objs, ACE.LandoltC(S2V(it.x, it.y), 0.0, RECT_LONG,
-                                         RECT_SHORT, gw, SIDE_DIR[Int(side)], RECT_THICK))
+                gw = k * (easy ? GAP_EASY : GAP_DIFF)
+                push!(objs, ACE.LandoltC(S2V(k * it.x, k * it.y), 0.0,
+                                         k * RECT_LONG, k * RECT_SHORT,
+                                         gw, SIDE_DIR[2], k * RECT_THICK))
             else
                 theta = isodd(it.slot) ? pi / 4 : 3pi / 4
-                push!(objs, ACE.LandoltC(S2V(it.x, it.y), theta, RECT_LONG,
-                                         RECT_SHORT, 0.0, 0.0, RECT_THICK))
+                push!(objs, ACE.LandoltC(S2V(k * it.x, k * it.y), theta,
+                                         k * RECT_LONG, k * RECT_SHORT,
+                                         0.0, 0.0, k * RECT_THICK))
             end
         end
         WorldState(objs)
@@ -184,7 +190,7 @@ end
 # ╔═╡ 5d0f462b-2555-434e-959a-b93b76d08ad4
 begin
     trial = load_wagner_trial(config.data_path, config.participant, config.trial)
-    scene = build_scene(trial)
+    scene = build_scene(trial; k = config.stim_scale)
     gt_states = fill(scene, config.n_frames)
     time = length(gt_states)
     step_hz = config.step_hz
@@ -206,9 +212,9 @@ begin
         LandoltMotion(; 
                     dimensions = S2V(Float64(config.arena), 
                                        Float64(config.arena)),
-                    d_pos = 0.1,
-                    d_theta = 1.0,
-                    d_gap_dir = 1.0,
+                    d_pos = 0.05,
+                    d_theta = 0.1,
+                    d_gap_dir = 0.1,
                     d_gap_width = 0.1)
     
     graphics = RFGraphics((config.arena, config.arena), S2V32(0, 0), gt_states[1];
@@ -424,7 +430,10 @@ function save_snapshots_as_mp4(snapshots, output_file = "track_playback.mp4";
 end
 
 # ╔═╡ 4c8e2a17-6d3b-4f90-a2c5-8b7e1f0d9c36
+# ╠═╡ disabled = true
+#=╠═╡
 save_snapshots_as_mp4(snapshots, "track_playback_$(config.traj).mp4")
+  ╠═╡ =#
 
 # ╔═╡ b4d8e6a2-7c31-4f9e-8a2d-1c5e0f3b9a62
 md"""
