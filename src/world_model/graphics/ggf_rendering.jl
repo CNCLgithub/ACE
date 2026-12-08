@@ -71,14 +71,16 @@ end
 function graphics_state(c::LandoltC, fixation::SVector{2, Float32})
     x, y = c.pos - fixation
 
-    hl = c.height / 2   # half long axis (local x)
-    hs = c.width / 2    # half short axis (local y)
+    hl = c.height / 2   # half long axis (local y)
+    hs = c.width / 2    # half short axis (local x)
     cost = cos(c.theta)
     sint = sin(c.theta)
-    bbox = rect_bbox(x, y, hl, hs, cost, sint)
+    bbox = rect_bbox(x, y, hs, hl, cost, sint)
 
-    pts, ws = rect_cloud(x, y, hl, hs, c.gap_width, c.gap_direction, cost, sint,
-                         c.thickness)
+    # `rect_cloud` measures the gap angle from local +x, `gap_direction` from
+    # local -x, and its first half extent is the local x one (the short axis).
+    pts, ws = rect_cloud(x, y, hs, hl, c.gap_width, c.gap_direction + pi, cost,
+                         sint, c.thickness)
     return bbox, pts, ws
 end
 

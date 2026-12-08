@@ -137,9 +137,16 @@ begin
     RECT_THICK = 0.03
     GAP_EASY   = 0.08
     GAP_DIFF   = 0.05
-    # Reported gap side (1 lower, 2 upper, 3 left, 4 right) -> canonical
-    # gap_direction (0 right, pi/2 up, pi left, 3pi/2 down).
-    SIDE_DIR = (3pi/2, pi/2, pi, 0.0)
+    # Reported gap side (1 lower, 2 upper, 3 left, 4 right) -> (theta,
+    # gap_direction) in the convention of `LandoltC`: theta is the rotation of
+    # the long axis away from vertical, gap_direction 0 faces left and pi faces
+    # right (pi/2 down, 3pi/2 up). A gap on a long edge therefore requires the
+    # long axis to be horizontal, i.e. theta = pi/2; a gap on a short end
+    # requires it to be vertical.
+    SIDE_DIR = ((pi / 2, 0.0),          # lower
+                (pi / 2, Float64(pi)),  # upper
+                (0.0, 0.0),             # left
+                (0.0, Float64(pi)))     # right
 
     function load_wagner_trial(path, participant, trial)
         rows = Vector{Vector{Float64}}()
@@ -173,9 +180,11 @@ begin
                 easy = it.role === :easy_target
                 side = easy ? t.gap_easy : t.gap_difficult
                 gw = k * (easy ? GAP_EASY : GAP_DIFF)
-                push!(objs, ACE.LandoltC(S2V(k * it.x, k * it.y), 0.0,
+                theta, _ = SIDE_DIR[clamp(round(Int, side), 1, 4)]
+                gap_dir = 0.0
+                push!(objs, ACE.LandoltC(S2V(k * it.x, k * it.y), theta,
                                          k * RECT_LONG, k * RECT_SHORT,
-                                         gw, SIDE_DIR[2], k * RECT_THICK))
+                                         gw, gap_dir, k * RECT_THICK))
                 println("Target at index: $(length(objs))")
                 display(objs[end])
             else
@@ -225,9 +234,9 @@ begin
                     thickness = k * RECT_THICK,
                     gap_small = k * GAP_DIFF,
                     gap_large = k * GAP_EASY,
-                    d_pos = 0.1,
-                    d_theta = 0.05,
-                    d_gap_dir = 0.1,
+                    d_pos = 0.25,
+                    d_theta = 0.25,
+                    d_gap_dir = 0.25,
                     d_gap_width = k * 0.1)
     
     graphics = RFGraphics((config.arena, config.arena), S2V32(0, 0), gt_states[1];

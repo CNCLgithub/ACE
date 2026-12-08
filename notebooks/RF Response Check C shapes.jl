@@ -56,16 +56,19 @@ rectangle-with-gap geometry can be inspected directly.
 # ╔═╡ a1000000-0000-4000-8000-000000000003
 begin
     # C shapes live in the same world units as the receptive-field arena below.
-    # height = long axis, width = short axis, gap_width = notch width,
-    # gap_direction = which side the notch sits on (0 right, pi/2 up, pi left,
-    # 3pi/2 down), theta = orientation of the whole C. Use an `Object[...]`
-    # literal so the `Vector{Object}` field of `WorldState` is satisfied.
+    # height = long edge, width = short edge, gap_width = notch width, theta =
+    # rotation of the long axis counter-clockwise from vertical, gap_direction =
+    # side the notch sits on in the object frame (0 left, pi/2 down, pi right,
+    # 3pi/2 up). A notch in a long edge keeps the long axis vertical; a notch in
+    # a short end needs the long axis horizontal, i.e. theta = pi/2. Use an
+    # `Object[...]` literal so the `Vector{Object}` field of `WorldState` is
+    # satisfied.
     scene = WorldState(Object[
-        ACE.LandoltC(S2V(  0,   0), 0.0,      60, 20, 6, 0.0,       3),  # gap right
-        ACE.LandoltC(S2V( 80,  60), 0.0,      60, 20, 6, pi / 2,    3),  # gap up
-        ACE.LandoltC(S2V(-80,  60), 0.0,      60, 20, 6, pi,        3),  # gap left
-        ACE.LandoltC(S2V( 80, -60), 0.0,      60, 20, 6, 3 * pi / 2, 3),  # gap down
-        ACE.LandoltC(S2V(-80, -60), pi / 4,   60, 20, 6, pi,        3),  # rotated, gap left
+        ACE.LandoltC(S2V(  0,   0), 0.0,      60, 20, 6, 0.0,       3),  # upright, gap left
+        ACE.LandoltC(S2V( 80,  60), 0.0,      60, 20, 6, pi,        3),  # upright, gap right
+        ACE.LandoltC(S2V(-80,  60), pi / 2,   60, 20, 6, pi,        3),  # on its side, gap up
+        ACE.LandoltC(S2V( 80, -60), pi / 2,   60, 20, 6, 0.0,       3),  # on its side, gap down
+        ACE.LandoltC(S2V(-80, -60), pi / 4,   60, 20, 6, 0.0,       3),  # rotated, gap down-left
     ])
 
     FIX = S2V32(0, 0)

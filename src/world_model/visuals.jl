@@ -93,12 +93,15 @@ Strokes the Landolt C as one open path: the rectangle boundary of half extents
 function paint!(c::LandoltC, color::S3V = S3V(0.0, 0.0, 0.0),
                 opacity::Float64 = 1.0; min_points::Float64 = 1.5,
                 ppd::Float64 = 1.0)
-    hl = c.height / 2                      # half long axis, local x
-    hs = c.width / 2                       # half short axis, local y
+    # The long axis is local y, so the short half extent is the local x
+    # half extent that `gap_segments` expects, and the gap angle, measured
+    # from local -x, is advanced by pi to the +x origin of `gap_segments`.
+    hl = c.height / 2                      # half long axis, local y
+    hs = c.width / 2                       # half short axis, local x
     cost = cos(c.theta)
     sint = sin(c.theta)
 
-    segs = gap_segments(hl, hs, c.gap_width / 2, c.gap_direction)
+    segs = gap_segments(hs, hl, c.gap_width / 2, c.gap_direction + pi)
 
     x, y = c.pos
     to_canvas(p) = Luxor.Point(x + p[1] * cost - p[2] * sint,

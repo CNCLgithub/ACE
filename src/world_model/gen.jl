@@ -38,7 +38,7 @@ end
     pos_y ~ normal(position[2], m.pos_sd)
     pos = S2V(pos_x, pos_y)
     
-    # orientation: every pi/2
+    # orientation: every pi/4, rotated counter-clockwise from the upright pose
     theta_step ~ uniform_discrete(0, 3)
     theta = theta_step * 0.25 * pi
 
@@ -46,14 +46,14 @@ end
     # gap : [true: small, false: big]
     small_gap ~ bernoulli(0.5)
     gap_width = small_gap ? m.gap_small : m.gap_large
-    # Which long end? 
+    # Which long edge? 0 faces left, pi faces right in the object frame
     gap_dir ~ bernoulli(0.5)
     gap_dir_radians = gap_dir ? 0.0 : Float64(pi)
 
     c::LandoltC = LandoltC(pos,
                            theta,
-                           m.rect_long, # height
-                           m.rect_short, # width
+                           m.rect_long, # height, the long edge
+                           m.rect_short, # width, the short edge
                            gap_width,
                            gap_dir_radians,
                            m.thickness
