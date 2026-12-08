@@ -53,3 +53,68 @@ function paint_target_selections!(drawing,
     end
     return nothing
 end
+
+"""
+    $(TYPEDSIGNATURES)
+
+Paints the Wagner search marginal over candidate targets onto `drawing`, ...
+"""
+function paint_state(m::MentalModule{WagnerSearch}, drawing, ret_finish = true)
+    paint_target_marginal!(drawing, m)
+    ret_finish && finish()
+    return drawing
+end
+
+function paint_target_marginal!(drawing,
+                                m::MentalModule{WagnerSearch};
+                                box_size::Float64 = 34.0,
+                                min_weight::Float64 = 0.05,
+                                cold::S3V = S3V(0.20, 0.45, 1.00),
+                                hot::S3V = S3V(1.00, 0.25, 0.15))
+    _, state = mparse(m)
+    isempty(state.chain) && return nothing
+    isempty(state.target_weights) && return nothing
+
+    ntraces = length(state.chain)
+    nobjects = length(state.target_weights)
+
+    # Posterior mean position of each object over the sampled traces.
+    xs = zeros(nobjects)
+    ys = zeros(nobjects)
+    for tr in state.chain
+        ws = get_last_state(tr)
+        n = min(nobjects, length(ws.objects))
+        @inbounds for i = 1:n
+            xs[i] += Float64(ws.objects[i].pos[1])
+            ys[i] += Float64(ws.objects[i].pos[2])
+        end
+    end
+    xs ./= ntraces
+    ys ./= ntraces
+
+    peak = maximum(state.target_weights)
+    peak > 0.0 || (peak = 1.0)
+    conf = clamp(exp(state.expectation), 0.0, 1.0)
+
+    @inbounds for i = 1:nobjects
+        w = state.target_weights[i] / peak
+        w < min_weight && continue
+
+        point = Point(xs[i], -ys[i])
+        r, g, b = cold + w * (hot - cold)
+        opacity = clamp(conf * w, 0.0, 1.0)
+        side = box_size * (0.75 + 0.25 * w)
+
+        @layer begin
+            sethue(r, g, b)
+            setopacity(opacity)
+            setline(1.0 + 3.0 * w)
+            box(point, side, side, :stroke)
+            if w > 0.6
+                setopacity(opacity * 0.15)
+                box(point, side, side, :fill)
+            end
+        end
+    end
+    return nothing
+end

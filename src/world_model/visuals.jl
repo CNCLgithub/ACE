@@ -69,6 +69,43 @@ function paint!(d::Disc, color::AbstractVector = [0, 0, 0],
     return nothing
 end
 
+"""
+    $(TYPEDSIGNATURES)
+
+Strokes the Landolt C as one open path: the rectangle boundary of half extents
+`height/2` and `width/2`, rotated by `theta` and interrupted by a gap of length
+`gap_width` centred on `gap_direction`. ...
+"""
+function paint!(c::LandoltC, color::S3V = S3V(0.0, 0.0, 0.0),
+                opacity::Float64 = 1.0)
+    hl = c.height / 2                      # half long axis, local x
+    hs = c.width / 2                       # half short axis, local y
+    cost = cos(c.theta)
+    sint = sin(c.theta)
+
+    segs = gap_segments(hl, hs, c.gap_width / 2, c.gap_direction)
+
+    x, y = c.pos
+    to_canvas(p) = Luxor.Point(x + p[1] * cost - p[2] * sint,
+                               -(y + p[1] * sint + p[2] * cost))
+
+    c_rgb = Colors.RGB(clamp.(color, 0.0, 1.0)...)
+    @layer begin
+        setopacity(opacity)
+        sethue(c_rgb)
+        setline(c.thickness)
+        setlinecap("butt")
+        setlinejoin("miter")
+        move(to_canvas(segs[1][1]))
+        for seg in segs
+            line(to_canvas(seg[2]))
+        end
+        strokepath()
+    end
+    return nothing
+end
+
+
 # function paint!(mask::Mask, opacity=1.0)
 #     color = Colors.MSC(rad2deg(mask.hsv))
 #     point = Luxor.Point(mask.pos[1], -mask.pos[2])
