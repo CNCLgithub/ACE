@@ -225,8 +225,12 @@ function paint_fixation_overlay!(drawing,
         Luxor.circle(Luxor.Point(fix_x, -fix_y), 0.105 * ref, :fill)
         setopacity(1.0)
         sethue(1.0, 1.0, 1.0)
-        arm = 0.105 * ref
-        thi = 0.020 * ref
+        # Arm length and stroke width as fractions of the field extent. The
+        # stroke was 0.020 * ref, five times the hairline the cross needs at
+        # this pane size; 0.007 keeps the arms visible without filling the
+        # dark disc they are drawn on.
+        arm = 0.075 * ref
+        thi = 0.007 * ref
         Luxor.box(Luxor.Point(fix_x, -fix_y), 2 * arm, thi, :fill)
         Luxor.box(Luxor.Point(fix_x, -fix_y), thi, 2 * arm, :fill)
         setline(0.010 * ref)

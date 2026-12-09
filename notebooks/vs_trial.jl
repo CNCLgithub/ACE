@@ -400,6 +400,7 @@ function run_trial(gt_states, wm)
                         fixation = current_fix,
                         show_objects = true, back_color = "black",
                         fill_gamma = 0.5,
+                        fill_floor = 0.3,
                         ppd = ppd,
                        canvas_dims = (arena, arena)),
             relevance,

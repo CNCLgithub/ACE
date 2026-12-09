@@ -272,6 +272,7 @@ function paint_receptive_fields!(graphics::RFGraphics;
                                 stroke_opacity::Float64 = 0.2,
                                 stroke_grey::Float64 = 0.45,
                                 min_points::Float64 = 1.5,
+                                fill_floor::Float64 = 0.0,
                                 ppd::Float64 = 1.0)
     scene_objects = objects === nothing ? graphics.state.objects : objects
     fix_x = Float64(fixation[1])
@@ -308,13 +309,22 @@ function paint_receptive_fields!(graphics::RFGraphics;
             for j = 1:n_comp
                 e += abs2(mags[j, i])
             end
-            fill_grey = clamp(sqrt(e / n_comp) / peak, 0.0, 1.0)^fill_gamma
+            u = clamp(sqrt(e / n_comp) / peak, 0.0, 1.0)
+            # `fill_floor` is subtracted before the gamma so that fields whose
+            # response is only the tail of a remote stimulus render black
+            # rather than at a uniform mid grey. With `fill_floor = 0` the
+            # mapping is the previous one exactly.
+            u = (u - fill_floor) / (1.0 - fill_floor)
+            fill_grey = clamp(u, 0.0, 1.0)^fill_gamma
         else
             fill_grey = lit ? 1.0 : 0.0
         end
         paint!(pos, S3V(fill_grey, fill_grey, fill_grey);
                opacity = fill_opacity, mode = :fill)
-        if stroke_opacity > 0.0
+        # Stroke only the fields that carry a response: the outlines are drawn
+        # at 0.2 opacity each and stack into a uniform grey veil wherever many
+        # empty fields overlap.
+        if stroke_opacity > 0.0 && fill_grey > 0.0
             # Stroke as a fraction of the smallest field radius: a fixed width
             # is meaningless once the pane is in degrees rather than pixels.
             # The width is in world units and the drawing is scaled by `ppd`,
@@ -359,6 +369,7 @@ function paint_state(graphics::RFGraphics,
                      fill_gamma::Float64 = 1.0,
                      fill_opacity::Float64 = 0.85,
                      stroke_opacity::Float64 = 0.2,
+                     fill_floor::Float64 = 0.0,
                      mode::Symbol = :occupancy,
                      ret_finish::Bool = true,
                      ppd::Float64 = 1.0)
@@ -382,6 +393,7 @@ function paint_state(graphics::RFGraphics,
                             fill_gamma = fill_gamma,
                             fill_opacity = fill_opacity,
                             stroke_opacity = stroke_opacity,
+                            fill_floor = fill_floor,
                             ppd = ppd)
 
     ret_finish && finish()

@@ -102,6 +102,8 @@ config = (
     ntarget = 3,
     arena = 400,
     particles = 15,
+    ppd = 1.0,            # canvas points per world unit in the snapshots
+    box_size = 34.0,      # target-designation box, world units
 )
 
 # ╔═╡ cf3a05ac-1306-46ef-a4d8-c570b2a8b83b
@@ -238,9 +240,9 @@ begin
     
     graphics = RFGraphics((config.arena, config.arena), S2V32(0, 0), gt_states[1];
                           noise_scale = 1.00,
-                          alpha=1.05,
+                          alpha=1.15,
                           ecc_scale_ratio = .075,
-                          fovea_ratio = .10,
+                          fovea_ratio = .05,
                             rf_floor_ratio   = 0.02,
                           packing = 1.5,
                           packing_growth = -0.001
@@ -353,29 +355,41 @@ function run_trial(gt_states, wm)
         fprot, fstate = mparse(fixation)
         _, astate = mparse(attention)
         if !isempty(fstate.targets)
-            sigma = fprot.sigma_fovea
+            sigma = Float64(fprot.sigma_fovea)
             fix_x = Float64(fstate.fixation[1])
             fix_y = Float64(fstate.fixation[2])
             pro_x = Float64(fstate.proposal[1])
             pro_y = Float64(fstate.proposal[2])
-            fix_log[t, 1] = ACE.relevance_density(fstate.targets, fstate.weights, sigma, fix_x, fix_y)
-            fix_log[t, 2] = ACE.relevance_density(fstate.targets, fstate.weights, sigma, pro_x, pro_y)
+            # Coverage log-density (nats), the position-dependent term of the
+            # controller's objective and the quantity the visualiser shades.
+            # Higher is better; the visualiser reports its negation.
+            fix_log[t, 1] = ACE.log_coverage_density(fstate.targets, fstate.weights,
+                                                     sigma, fix_x, fix_y)
+            fix_log[t, 2] = ACE.log_coverage_density(fstate.targets, fstate.weights,
+                                                     sigma, pro_x, pro_y)
             fix_log[t, 3] = fstate.gain
             fix_log[t, 4] = hypot(pro_x - fix_x, pro_y - fix_y)
             fix_log[t, 5] = astate.avg_load
         end
 
-        inferred = paint_state(perception, false)
-        inferred = paint_state(decision_making, inferred, false)
-        inferred = paint_state(attention, inferred)
-        relevance = paint_state(fixation, true)
+        ppd = config.ppd
+        arena = config.arena
+        box_size = config.box_size
+
+        inferred = paint_state(perception, false; ppd = ppd)
+        inferred = paint_state(decision_making, inferred, false; box_size = box_size)
+        inferred = paint_state(attention, inferred; canvas_dims = (arena, arena))
+        relevance = paint_state(fixation, true; ppd = ppd, canvas_dims = (arena, arena))
 
         snapshots[t] = hcat(
-            paint_state(gt_states[t], wm, true),
+            paint_state(gt_states[t], wm, true; ppd = ppd),
             paint_state(wm.graphics, gt_states[t];
                         fixation = current_fix,
                         show_objects = true, back_color = "black",
-                        fill_gamma = 0.5),
+                        fill_gamma = 0.5,
+                        fill_floor = 0.3,
+                        ppd = ppd,
+                        canvas_dims = (arena, arena)),
             relevance,
             inferred;
             hpad = 10
